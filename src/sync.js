@@ -22,9 +22,13 @@ export class RoomSyncClient {
   buildUrl(isDiscord, roomId) {
     const safeRoom = encodeURIComponent(roomId);
     if (isDiscord) {
+      // Discord's proxy strips `/.proxy` and routes `/ws/*` according to the
+      // Activity URL Mappings (see README).
       return `wss://${window.location.host}/.proxy/ws/parties/main/${safeRoom}`;
     }
-    return `ws://localhost:1999/parties/main/${safeRoom}`;
+    // Same origin: Vite dev/preview proxies `/ws/*` to the local PartyKit server.
+    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    return `${protocol}://${window.location.host}/ws/parties/main/${safeRoom}`;
   }
 
   connect({ isDiscord, roomId }) {

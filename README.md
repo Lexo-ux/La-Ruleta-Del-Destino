@@ -44,23 +44,54 @@ Discord Activity interactiva para hacer sorteos, dinámicas y ruletas de decisio
 
 ## 2. Probar dentro de Discord con `cloudflared`
 
-Discord requiere una URL HTTPS pública para cargar Activities mediante su proxy. `vite.config.js` ya incluye `server: { allowedHosts: true }` para permitir túneles HTTPS sin errores de host.
+La ruleta se comparte entre todos los participantes gracias a un servidor en tiempo real de **PartyKit** (`party/server.ts`). Cada cliente abre un WebSocket a `/.proxy/ws/parties/main/<instanceId>`; si esa ruta no llega a PartyKit, cada persona gira su propia ruleta local y **cada una ve un resultado distinto**. Por eso en desarrollo necesitas **dos procesos** corriendo:
 
-1. Con `npm run dev` corriendo (por defecto en el puerto `5173`), abre otra terminal y ejecuta un túnel temporal de Cloudflare:
+1. Terminal 1 — servidor en tiempo real (puerto `1999`):
+
+   ```bash
+   npm run dev:party
+   ```
+
+2. Terminal 2 — la app (puerto `5173`). `vite.config.js` reenvía `/ws/*` a `localhost:1999`, así que un solo túnel sirve para todo:
+
+   ```bash
+   npm run dev
+   ```
+
+3. Terminal 3 — túnel temporal de Cloudflare hacia Vite:
 
    ```bash
    cloudflared tunnel --url http://localhost:5173
    ```
 
-2. Copia la URL `https://*.trycloudflare.com` que genera `cloudflared`.
-3. En el **Discord Developer Portal** → tu aplicación → **Activities** → **URL Mappings**:
-   - Mapea la ruta raíz `/` hacia tu URL de `trycloudflare.com` (sin barra final).
+4. Copia la URL `https://*.trycloudflare.com` que genera `cloudflared`.
+5. En el **Discord Developer Portal** → tu aplicación → **Activities** → **URL Mappings**:
+   - Mapea la ruta raíz `/` hacia tu URL de `trycloudflare.com` (sin `https://` ni barra final).
    - Asegúrate de activar **Activities** en la configuración de la app.
-4. Abre un canal de voz o chat en un servidor de pruebas donde tengas habilitada la app y lanza **La Ruleta Del Destino**.
+6. Abre un canal de voz en un servidor de pruebas y lanza **La Ruleta Del Destino**. La píldora superior debe decir **"En vivo · N en sala"**. Si dice **"Sin conexión"**, el WebSocket no está llegando a PartyKit (revisa que `npm run dev:party` esté corriendo); mientras tanto la ruleta queda bloqueada para que nadie gire una ruleta distinta.
+
+> Puedes probar la sincronización sin Discord abriendo `http://localhost:5173/?room=prueba` en dos pestañas.
 
 ---
 
 ## 3. Despliegue en Vercel o Cloudflare Pages
+
+### Paso previo: desplegar el servidor PartyKit
+
+Vercel y Cloudflare Pages solo sirven archivos estáticos; el servidor en tiempo real se despliega aparte:
+
+```bash
+npx partykit deploy
+```
+
+Al terminar te mostrará un dominio como `la-ruleta-destino.<tu-usuario>.partykit.dev`. En el **Discord Developer Portal** → **Activities** → **URL Mappings** agrega, además de `/`, este mapeo:
+
+| Prefix | Target |
+| ------ | ------ |
+| `/ws`  | `la-ruleta-destino.<tu-usuario>.partykit.dev` |
+| `/`    | `tu-proyecto.vercel.app` (o `*.pages.dev`) |
+
+Sin el mapeo `/ws`, cada jugador verá una ruleta diferente.
 
 ### Opción A: Vercel
 

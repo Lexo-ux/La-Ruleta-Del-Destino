@@ -10,6 +10,9 @@ let activeTab = 'list';
 let lastWinner = null;
 let activeSpinStartedAt = null;
 let finishedSpinStartedAt = null;
+// Inside Discord the wheel must be shared: never fall back to local-only
+// state, otherwise every participant ends up with a different wheel.
+let requireSync = false;
 
 // DOM Elements
 const roomStatusEl = document.getElementById('room-status');
@@ -84,6 +87,20 @@ const syncClient = new RoomSyncClient({
   onConnectionChange: updateRoomStatus,
 });
 
+/**
+ * Sends a shared-state mutation to the room server.
+ * Returns true when the caller must NOT apply the change locally: either the
+ * server will broadcast it back, or we are in Discord and offline.
+ */
+function sendShared(payload) {
+  if (syncClient.send(payload)) return true;
+  return requireSync;
+}
+
+function isOfflineInDiscord() {
+  return requireSync && !syncClient.isConnected();
+}
+
 function formatTimeNow() {
   try {
     return new Date().toLocaleTimeString('es-ES', {
@@ -131,6 +148,7 @@ function updateRoomStatus({ status, participants, roomId }) {
     roomStatusTextEl.textContent = 'Sin conexión';
     roomStatusEl.title = 'Sin servidor en tiempo real (reintentando cada 2s)';
   }
+  syncControlsState();
 }
 
 function applyServerState(serverState, elapsedMs = 0) {
@@ -319,23 +337,33 @@ function renderHistory() {
 
 function syncControlsState() {
   const spinning = wheel.isSpinning;
+  const offline = isOfflineInDiscord();
+  const locked = spinning || offline;
   const count = state.options.length;
-  const canSpin = !spinning && count >= 2;
+  const canSpin = !locked && count >= 2;
 
   spinBtn.disabled = !canSpin;
   spinBtnLabel.textContent = spinning ? 'Girando...' : 'Girar Ruleta';
-  wheelHint.classList.toggle('hidden', count >= 2 || spinning);
 
-  optionInput.disabled = spinning;
-  addOptionBtn.disabled = spinning;
-  shuffleBtn.disabled = spinning || count < 2;
-  clearBtn.disabled = spinning || count === 0;
-  bulkTextarea.disabled = spinning;
-  eliminationToggle.disabled = spinning;
+  if (offline && !spinning) {
+    wheelHint.textContent = 'Conectando con la sala compartida...';
+    wheelHint.classList.remove('hidden');
+  } else {
+    wheelHint.textContent = 'Agrega al menos 2 opciones para poder girar';
+    wheelHint.classList.toggle('hidden', count >= 2 || spinning);
+  }
+
+  optionInput.disabled = locked;
+  addOptionBtn.disabled = locked;
+  shuffleBtn.disabled = locked || count < 2;
+  clearBtn.disabled = locked || count === 0;
+  bulkTextarea.disabled = locked;
+  eliminationToggle.disabled = locked;
+  restoreDefaultsBtn.disabled = locked;
 
   const deleteButtons = optionsListEl.querySelectorAll('.option-delete-btn');
   deleteButtons.forEach((btn) => {
-    btn.disabled = spinning;
+    btn.disabled = locked;
   });
 }
 
@@ -380,6 +408,8 @@ function startSpin() {
     return;
   }
 
+  if (requireSync) return;
+
   const started = wheel.spin();
   if (started) {
     syncControlsState();
@@ -400,7 +430,7 @@ function handleSpinComplete(winner) {
   sound.playVictory();
   confetti.burst();
 
-  const isSynced = syncClient.isConnected();
+  const isSynced = requireSync || syncClient.isConnected();
 
   if (!isSynced) {
     state.history.unshift({
@@ -481,7 +511,7 @@ addOptionForm.addEventListener('submit', (e) => {
   optionInput.value = '';
   optionInput.focus();
 
-  if (syncClient.send({ type: 'ADD_OPTION', option: value })) {
+  if (sendShared({ type: 'ADD_OPTION', option: value })) {
     return;
   }
 
@@ -497,7 +527,7 @@ optionsListEl.addEventListener('click', (e) => {
   const idx = Number(btn.dataset.index);
   if (!Number.isInteger(idx) || idx < 0 || idx >= state.options.length) return;
 
-  if (syncClient.send({ type: 'REMOVE_OPTION', index: idx })) {
+  if (sendShared({ type: 'REMOVE_OPTION', index: idx })) {
     return;
   }
 
@@ -514,7 +544,7 @@ shuffleBtn.addEventListener('click', () => {
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
   }
 
-  if (syncClient.send({ type: 'SET_OPTIONS', options: shuffled })) {
+  if (sendShared({ type: 'SET_OPTIONS', options: shuffled })) {
     return;
   }
 
@@ -525,7 +555,7 @@ shuffleBtn.addEventListener('click', () => {
 clearBtn.addEventListener('click', () => {
   if (wheel.isSpinning || state.options.length === 0) return;
 
-  if (syncClient.send({ type: 'SET_OPTIONS', options: [] })) {
+  if (sendShared({ type: 'SET_OPTIONS', options: [] })) {
     return;
   }
 
@@ -536,7 +566,7 @@ clearBtn.addEventListener('click', () => {
 restoreDefaultsBtn.addEventListener('click', () => {
   if (wheel.isSpinning) return;
 
-  if (syncClient.send({ type: 'SET_OPTIONS', options: [...DEFAULT_OPTIONS] })) {
+  if (sendShared({ type: 'SET_OPTIONS', options: [...DEFAULT_OPTIONS] })) {
     return;
   }
 
@@ -555,7 +585,7 @@ bulkTextarea.addEventListener('input', () => {
     .map((line) => line.trim())
     .filter(Boolean);
 
-  if (syncClient.send({ type: 'SET_OPTIONS', options: parsed })) {
+  if (sendShared({ type: 'SET_OPTIONS', options: parsed })) {
     return;
   }
 
@@ -566,7 +596,7 @@ bulkTextarea.addEventListener('input', () => {
 eliminationToggle.checked = state.eliminationMode;
 eliminationToggle.addEventListener('change', () => {
   const nextVal = eliminationToggle.checked;
-  if (syncClient.send({ type: 'TOGGLE_REMOVE_WINNER', value: nextVal })) {
+  if (sendShared({ type: 'TOGGLE_REMOVE_WINNER', value: nextVal })) {
     return;
   }
   state.eliminationMode = nextVal;
@@ -582,7 +612,7 @@ muteBtn.addEventListener('click', () => {
 });
 
 clearHistoryBtn.addEventListener('click', () => {
-  if (syncClient.send({ type: 'CLEAR_HISTORY' })) {
+  if (sendShared({ type: 'CLEAR_HISTORY' })) {
     return;
   }
   state.history = [];
@@ -606,6 +636,11 @@ removeWinnerBtn.addEventListener('click', () => {
       })
     ) {
       lastWinner.removed = true;
+      closeWinnerModal();
+      return;
+    }
+
+    if (requireSync) {
       closeWinnerModal();
       return;
     }
@@ -646,5 +681,6 @@ updateApp({ syncBulkText: true });
 updateWheelSize();
 
 initDiscordEnvironment(updateDiscordStatus).then(({ isDiscord, roomId }) => {
+  requireSync = isDiscord;
   syncClient.connect({ isDiscord, roomId });
 });

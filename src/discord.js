@@ -44,7 +44,9 @@ export async function initDiscordEnvironment(onStatusChange) {
     const discordSdk = new DiscordSDK(clientId);
     await discordSdk.ready();
 
-    const roomId = discordSdk.channelId || discordSdk.instanceId || 'default-room';
+    // `instanceId` is shared by everyone who joined the same Activity session,
+    // so it is the right key for the shared wheel.
+    const roomId = discordSdk.instanceId || discordSdk.channelId || 'default-room';
 
     onStatusChange({
       mode: 'discord',
