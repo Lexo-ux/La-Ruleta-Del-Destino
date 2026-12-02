@@ -3,7 +3,8 @@
  * Avoids external WebSocket libraries so Discord Activity CSP/proxy works reliably.
  */
 export class RoomSyncClient {
-  constructor({ onState, onSpinStart, onParticipants, onConnectionChange }) {
+  constructor({ onOpen, onState, onSpinStart, onParticipants, onConnectionChange }) {
+    this.onOpen = onOpen || (() => {});
     this.onState = onState || (() => {});
     this.onSpinStart = onSpinStart || (() => {});
     this.onParticipants = onParticipants || (() => {});
@@ -17,6 +18,8 @@ export class RoomSyncClient {
     this.participants = 1;
     this.reconnectTimer = null;
     this.destroyed = false;
+    // Consecutive failed connection attempts (reset once a socket opens).
+    this.failedAttempts = 0;
   }
 
   buildUrl(isDiscord, roomId) {
@@ -66,6 +69,7 @@ export class RoomSyncClient {
     try {
       socket = new WebSocket(this.url);
     } catch {
+      this.failedAttempts++;
       this.setStatus('disconnected');
       this.scheduleReconnect();
       return;
@@ -75,7 +79,9 @@ export class RoomSyncClient {
 
     socket.addEventListener('open', () => {
       if (this.ws !== socket || this.destroyed) return;
+      this.failedAttempts = 0;
       this.setStatus('connected');
+      this.onOpen();
     });
 
     socket.addEventListener('message', (event) => {
@@ -110,6 +116,7 @@ export class RoomSyncClient {
     socket.addEventListener('close', () => {
       if (this.ws !== socket || this.destroyed) return;
       this.ws = null;
+      this.failedAttempts++;
       this.setStatus('disconnected');
       this.scheduleReconnect();
     });
@@ -133,6 +140,7 @@ export class RoomSyncClient {
       status,
       participants: this.participants,
       roomId: this.roomId,
+      failedAttempts: this.failedAttempts,
     });
   }
 

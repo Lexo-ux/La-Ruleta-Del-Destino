@@ -10,9 +10,29 @@ let activeTab = 'list';
 let lastWinner = null;
 let activeSpinStartedAt = null;
 let finishedSpinStartedAt = null;
+
 // Inside Discord the wheel must be shared: never fall back to local-only
 // state, otherwise every participant ends up with a different wheel.
-let requireSync = false;
+// `frame_id` is only present when the page runs inside a Discord Activity.
+const inDiscordFrame = new URLSearchParams(window.location.search).has('frame_id');
+let requireSync = inDiscordFrame;
+// Whether we already received the room's wheel from the server.
+let hasServerState = false;
+
+// The locally saved wheel. If we are the first one in the room (the person who
+// launched the Activity), the server adopts it as the shared wheel.
+const localSnapshot = {
+  options: [...state.options],
+  history: [...state.history],
+  eliminationMode: state.eliminationMode,
+};
+
+if (inDiscordFrame) {
+  // Show nothing until the shared wheel arrives, so nobody sees (or spins)
+  // their own private wheel.
+  state.options = [];
+  state.history = [];
+}
 
 // DOM Elements
 const roomStatusEl = document.getElementById('room-status');
@@ -75,6 +95,15 @@ const wheel = new RouletteWheel(wheelCanvas, {
 });
 
 const syncClient = new RoomSyncClient({
+  onOpen: () => {
+    syncClient.send({
+      type: 'HELLO',
+      options: hasServerState ? state.options : localSnapshot.options,
+      removeWinner: hasServerState
+        ? state.eliminationMode
+        : localSnapshot.eliminationMode,
+    });
+  },
   onState: applyServerState,
   onSpinStart: applyServerSpinStart,
   onParticipants: (participants) => {
@@ -133,7 +162,8 @@ function updateDiscordStatus({ mode, label, detail }) {
   discordStatusEl.title = detail || label;
 }
 
-function updateRoomStatus({ status, participants, roomId }) {
+function updateRoomStatus({ status, participants, roomId, failedAttempts = 0 }) {
+  lastFailedAttempts = failedAttempts;
   if (status === 'connected') {
     const count = Math.max(1, Number(participants) || 1);
     roomStatusEl.className = 'status-pill status-live';
@@ -153,6 +183,7 @@ function updateRoomStatus({ status, participants, roomId }) {
 
 function applyServerState(serverState, elapsedMs = 0) {
   if (!serverState) return;
+  hasServerState = true;
 
   state.options = Array.isArray(serverState.options)
     ? [...serverState.options]
@@ -212,6 +243,7 @@ function applyServerState(serverState, elapsedMs = 0) {
 
 function applyServerSpinStart(serverState, elapsedMs = 0) {
   if (!serverState || !serverState.spin) return;
+  hasServerState = true;
 
   state.options = Array.isArray(serverState.options)
     ? [...serverState.options]
@@ -335,6 +367,8 @@ function renderHistory() {
   historyListEl.appendChild(fragment);
 }
 
+let lastFailedAttempts = 0;
+
 function syncControlsState() {
   const spinning = wheel.isSpinning;
   const offline = isOfflineInDiscord();
@@ -345,8 +379,16 @@ function syncControlsState() {
   spinBtn.disabled = !canSpin;
   spinBtnLabel.textContent = spinning ? 'Girando...' : 'Girar Ruleta';
 
+  wheelStageBox.classList.toggle('is-waiting', requireSync && !hasServerState);
+
   if (offline && !spinning) {
-    wheelHint.textContent = 'Conectando con la sala compartida...';
+    wheelHint.textContent =
+      lastFailedAttempts >= 3
+        ? 'No se puede conectar con el servidor de la sala. Revisa que PartyKit esté activo y el URL Mapping /ws (ver README).'
+        : 'Conectando con la sala compartida...';
+    wheelHint.classList.remove('hidden');
+  } else if (requireSync && !hasServerState) {
+    wheelHint.textContent = 'Cargando la ruleta de la sala...';
     wheelHint.classList.remove('hidden');
   } else {
     wheelHint.textContent = 'Agrega al menos 2 opciones para poder girar';
@@ -377,7 +419,11 @@ function updateApp({ syncBulkText = false } = {}) {
     bulkTextarea.value = state.options.join('\n');
   }
 
-  saveState(state);
+  // Don't overwrite the saved wheel with the empty placeholder shown while
+  // waiting for the room inside Discord.
+  if (!requireSync || hasServerState) {
+    saveState(state);
+  }
 }
 
 function switchTab(tab) {
@@ -681,6 +727,12 @@ updateApp({ syncBulkText: true });
 updateWheelSize();
 
 initDiscordEnvironment(updateDiscordStatus).then(({ isDiscord, roomId }) => {
+  if (requireSync && !isDiscord && !hasServerState) {
+    // Discord handshake failed: fall back to the local wheel.
+    state.options = [...localSnapshot.options];
+    state.history = [...localSnapshot.history];
+    updateApp({ syncBulkText: true });
+  }
   requireSync = isDiscord;
   syncClient.connect({ isDiscord, roomId });
 });

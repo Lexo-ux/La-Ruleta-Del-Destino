@@ -72,6 +72,18 @@ La ruleta se comparte entre todos los participantes gracias a un servidor en tie
 
 > Puedes probar la sincronización sin Discord abriendo `http://localhost:5173/?room=prueba` en dos pestañas.
 
+### ¿Qué ruleta ve cada uno?
+
+La ruleta compartida es la de **quien lanzó la actividad**: el primer participante que se conecta a la sala envía sus opciones guardadas y el servidor las adopta. Quienes se unen después reciben esa misma ruleta (no la suya local), y cualquier cambio o giro se refleja para todos. Mientras la sala no responde, la ruleta aparece atenuada y bloqueada para que nadie gire una ruleta privada.
+
+### Solución de problemas: "cada persona ve una ruleta distinta"
+
+- La píldora superior dice **"Sin conexión"** o la ruleta muestra *"No se puede conectar con el servidor de la sala"* → el WebSocket no llega a PartyKit:
+  - En desarrollo: ¿está corriendo `npm run dev:party` además de `npm run dev`?
+  - En producción: ¿hiciste `npx partykit deploy` y añadiste el URL Mapping **`/ws`** → `la-ruleta-destino.<tu-usuario>.partykit.dev`?
+- Todos deben estar en la **misma instancia** de la actividad: los demás deben pulsar **"Unirse"** a la actividad que ya está en curso en el canal de voz, no lanzar una nueva.
+- Si cambiaste el código, vuelve a desplegar **ambas** partes (la web y `npx partykit deploy`).
+
 ---
 
 ## 3. Despliegue en Vercel o Cloudflare Pages

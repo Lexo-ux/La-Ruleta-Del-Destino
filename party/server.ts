@@ -85,6 +85,7 @@ export interface RoomState {
 }
 
 type ClientMessage =
+  | { type: 'HELLO'; options?: string[]; removeWinner?: boolean }
   | { type: 'ADD_OPTION'; option: string }
   | { type: 'REMOVE_OPTION'; index: number }
   | { type: 'SET_OPTIONS'; options: string[] }
@@ -96,6 +97,10 @@ type ClientMessage =
 export default class RouletteServer implements Party.Server {
   state: RoomState;
   private spinTimer: ReturnType<typeof setTimeout> | null = null;
+  // The first participant to join (whoever launched the Activity) seeds the
+  // shared wheel with their saved options. After that, everyone else simply
+  // receives the room's wheel instead of their own local one.
+  private seeded = false;
 
   constructor(readonly room: Party.Room) {
     this.state = {
@@ -175,6 +180,15 @@ export default class RouletteServer implements Party.Server {
 
     if (!payload || typeof payload.type !== 'string') return;
 
+    if (payload.type === 'HELLO') {
+      this.handleHello(payload);
+      return;
+    }
+
+    // Any real edit means the room already has its wheel: later HELLOs
+    // must not overwrite it.
+    this.seeded = true;
+
     switch (payload.type) {
       case 'ADD_OPTION': {
         if (this.state.spin) return;
@@ -246,6 +260,27 @@ export default class RouletteServer implements Party.Server {
         break;
       }
     }
+  }
+
+  private handleHello(payload: { options?: string[]; removeWinner?: boolean }) {
+    if (this.seeded) return;
+    this.seeded = true;
+    if (this.state.spin) return;
+
+    if (Array.isArray(payload.options)) {
+      const sanitized = payload.options
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 200);
+      if (sanitized.length > 0) {
+        this.state.options = sanitized;
+      }
+    }
+    if (typeof payload.removeWinner === 'boolean') {
+      this.state.removeWinner = payload.removeWinner;
+    }
+    this.broadcastState();
   }
 
   private handleSpin() {
