@@ -95,15 +95,13 @@ const wheel = new RouletteWheel(wheelCanvas, {
 });
 
 const syncClient = new RoomSyncClient({
-  onOpen: () => {
-    syncClient.send({
-      type: 'HELLO',
-      options: hasServerState ? state.options : localSnapshot.options,
-      removeWinner: hasServerState
-        ? state.eliminationMode
-        : localSnapshot.eliminationMode,
-    });
-  },
+  getHello: () => ({
+    type: 'HELLO',
+    options: hasServerState ? state.options : localSnapshot.options,
+    removeWinner: hasServerState
+      ? state.eliminationMode
+      : localSnapshot.eliminationMode,
+  }),
   onState: applyServerState,
   onSpinStart: applyServerSpinStart,
   onParticipants: (participants) => {
@@ -130,9 +128,9 @@ function isOfflineInDiscord() {
   return requireSync && !syncClient.isConnected();
 }
 
-function formatTimeNow() {
+function formatTimeNow(timestamp = Date.now()) {
   try {
-    return new Date().toLocaleTimeString('es-ES', {
+    return new Date(timestamp).toLocaleTimeString('es-ES', {
       hour: '2-digit',
       minute: '2-digit',
     });
@@ -176,7 +174,7 @@ function updateRoomStatus({ status, participants, roomId, failedAttempts = 0 }) 
   } else {
     roomStatusEl.className = 'status-pill status-disconnected';
     roomStatusTextEl.textContent = 'Sin conexión';
-    roomStatusEl.title = 'Sin servidor en tiempo real (reintentando cada 2s)';
+    roomStatusEl.title = 'Sin conexión con /api/room (reintentando cada 2s)';
   }
   syncControlsState();
 }
@@ -358,7 +356,8 @@ function renderHistory() {
 
     const timeSpan = document.createElement('span');
     timeSpan.className = 'history-time';
-    timeSpan.textContent = item.time || '';
+    timeSpan.textContent =
+      typeof item.at === 'number' ? formatTimeNow(item.at) : item.time || '';
 
     li.append(dot, labelSpan, timeSpan);
     fragment.appendChild(li);
@@ -384,7 +383,7 @@ function syncControlsState() {
   if (offline && !spinning) {
     wheelHint.textContent =
       lastFailedAttempts >= 3
-        ? 'No se puede conectar con el servidor de la sala. Revisa que PartyKit esté activo y el URL Mapping /ws (ver README).'
+        ? 'No se puede conectar con la sala compartida. Reintentando...'
         : 'Conectando con la sala compartida...';
     wheelHint.classList.remove('hidden');
   } else if (requireSync && !hasServerState) {

@@ -44,31 +44,25 @@ Discord Activity interactiva para hacer sorteos, dinámicas y ruletas de decisio
 
 ## 2. Probar dentro de Discord con `cloudflared`
 
-La ruleta se comparte entre todos los participantes gracias a un servidor en tiempo real de **PartyKit** (`party/server.ts`). Cada cliente abre un WebSocket a `/.proxy/ws/parties/main/<instanceId>`; si esa ruta no llega a PartyKit, cada persona gira su propia ruleta local y **cada una ve un resultado distinto**. Por eso en desarrollo necesitas **dos procesos** corriendo:
+La ruleta se comparte entre todos los participantes a través del endpoint **`/api/room`** de la propia app (una Vercel Function en `api/room.js`). Cada participante consulta la sala de su instancia de Discord (`instanceId`) varias veces por segundo, así que todos ven la misma ruleta, los mismos cambios y el mismo giro. No hace falta ningún servidor adicional ni URL Mappings extra.
 
-1. Terminal 1 — servidor en tiempo real (puerto `1999`):
+En desarrollo, `npm run dev` ya sirve `/api/room` (con memoria local):
 
-   ```bash
-   npm run dev:party
-   ```
-
-2. Terminal 2 — la app (puerto `5173`). `vite.config.js` reenvía `/ws/*` a `localhost:1999`, así que un solo túnel sirve para todo:
+1. Terminal 1 — la app (puerto `5173`):
 
    ```bash
    npm run dev
    ```
 
-3. Terminal 3 — túnel temporal de Cloudflare hacia Vite:
+2. Terminal 2 — túnel temporal de Cloudflare hacia Vite:
 
    ```bash
    cloudflared tunnel --url http://localhost:5173
    ```
 
-4. Copia la URL `https://*.trycloudflare.com` que genera `cloudflared`.
-5. En el **Discord Developer Portal** → tu aplicación → **Activities** → **URL Mappings**:
-   - Mapea la ruta raíz `/` hacia tu URL de `trycloudflare.com` (sin `https://` ni barra final).
-   - Asegúrate de activar **Activities** en la configuración de la app.
-6. Abre un canal de voz en un servidor de pruebas y lanza **La Ruleta Del Destino**. La píldora superior debe decir **"En vivo · N en sala"**. Si dice **"Sin conexión"**, el WebSocket no está llegando a PartyKit (revisa que `npm run dev:party` esté corriendo); mientras tanto la ruleta queda bloqueada para que nadie gire una ruleta distinta.
+3. Copia la URL `https://*.trycloudflare.com` que genera `cloudflared`.
+4. En el **Discord Developer Portal** → tu aplicación → **Activities** → **URL Mappings**, mapea la ruta raíz `/` hacia tu URL de `trycloudflare.com` (sin `https://` ni barra final).
+5. Abre un canal de voz y lanza **La Ruleta Del Destino**. La píldora superior debe decir **"En vivo · N en sala"**.
 
 > Puedes probar la sincronización sin Discord abriendo `http://localhost:5173/?room=prueba` en dos pestañas.
 
@@ -76,50 +70,17 @@ La ruleta se comparte entre todos los participantes gracias a un servidor en tie
 
 La ruleta compartida es la de **quien lanzó la actividad**: el primer participante que se conecta a la sala envía sus opciones guardadas y el servidor las adopta. Quienes se unen después reciben esa misma ruleta (no la suya local), y cualquier cambio o giro se refleja para todos. Mientras la sala no responde, la ruleta aparece atenuada y bloqueada para que nadie gire una ruleta privada.
 
-### Solución de problemas: "cada persona ve una ruleta distinta"
-
-- La píldora superior dice **"Sin conexión"** o la ruleta muestra *"No se puede conectar con el servidor de la sala"* → el WebSocket no llega a PartyKit:
-  - En desarrollo: ¿está corriendo `npm run dev:party` además de `npm run dev`?
-  - En producción: ¿hiciste `npx partykit deploy` y añadiste el URL Mapping **`/ws`** → `la-ruleta-destino.<tu-usuario>.partykit.dev`?
-- Todos deben estar en la **misma instancia** de la actividad: los demás deben pulsar **"Unirse"** a la actividad que ya está en curso en el canal de voz, no lanzar una nueva.
-- Si cambiaste el código, vuelve a desplegar **ambas** partes (la web y `npx partykit deploy`).
-
 ---
 
-## 3. Despliegue en Vercel o Cloudflare Pages
+## 3. Despliegue en Vercel
 
-### Paso previo: desplegar el servidor PartyKit
+1. Importa el repositorio en [Vercel](https://vercel.com/) (preset **Vite**, build `npm run build`, salida `dist`). La carpeta `api/` se despliega sola como Vercel Function.
+2. En **Environment Variables**, añade `VITE_DISCORD_CLIENT_ID` con tu Application ID de Discord.
+3. Apunta el **URL Mapping** `/` de tu Discord Activity al dominio de **producción** (`tu-proyecto.vercel.app`). Ojo: Discord usa lo que esté en producción, es decir, la rama `main`.
+4. *(Recomendado)* Instala **Upstash Redis** desde **Vercel → Storage / Marketplace** y conéctalo al proyecto. Si las variables `KV_REST_API_URL`/`KV_REST_API_TOKEN` (o `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`) existen, las salas se guardan ahí con escrituras atómicas. Sin Redis, se usa el **Runtime Cache** de Vercel, que funciona sin configuración pero es efímero.
 
-Vercel y Cloudflare Pages solo sirven archivos estáticos; el servidor en tiempo real se despliega aparte:
+### Solución de problemas: "cada persona ve una ruleta distinta"
 
-```bash
-npx partykit deploy
-```
-
-Al terminar te mostrará un dominio como `la-ruleta-destino.<tu-usuario>.partykit.dev`. En el **Discord Developer Portal** → **Activities** → **URL Mappings** agrega, además de `/`, este mapeo:
-
-| Prefix | Target |
-| ------ | ------ |
-| `/ws`  | `la-ruleta-destino.<tu-usuario>.partykit.dev` |
-| `/`    | `tu-proyecto.vercel.app` (o `*.pages.dev`) |
-
-Sin el mapeo `/ws`, cada jugador verá una ruleta diferente.
-
-### Opción A: Vercel
-
-1. Sube el repositorio a GitHub e impórtalo en [Vercel](https://vercel.com/).
-2. Configuración del proyecto:
-   - **Framework Preset:** `Vite`
-   - **Build Command:** `npm run build`
-   - **Output Directory:** `dist`
-3. En **Environment Variables**, añade `VITE_DISCORD_CLIENT_ID` con tu Application ID de Discord.
-4. Despliega y apunta el **URL Mapping** `/` de tu Discord Activity al dominio generado por Vercel (`tu-proyecto.vercel.app`).
-
-### Opción B: Cloudflare Pages
-
-1. Conecta tu repositorio en **Cloudflare Dashboard → Workers & Pages → Create → Pages**.
-2. Configuración de compilación:
-   - **Build command:** `npm run build`
-   - **Build output directory:** `dist`
-3. En **Settings → Environment variables**, agrega `VITE_DISCORD_CLIENT_ID` con tu Application ID de Discord.
-4. Despliega y actualiza el **URL Mapping** `/` en el Discord Developer Portal con la URL `*.pages.dev` resultante.
+- La píldora superior dice **"Sin conexión"** → `/api/room` no responde. Abre `https://tu-proyecto.vercel.app/api/room?id=prueba` en el navegador: debe devolver un JSON con `state`.
+- Asegúrate de que los cambios están en **producción** (rama `main`); los despliegues *preview* no los usa Discord.
+- Todos deben estar en la **misma instancia** de la actividad: los demás deben pulsar **"Unirse"** a la actividad que ya está en curso en el canal de voz, no lanzar una nueva.

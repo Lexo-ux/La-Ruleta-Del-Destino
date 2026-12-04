@@ -6,7 +6,6 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:party": "partykit dev",
     "build": "vite build",
     "preview": "vite preview"
   },
@@ -27,10 +26,10 @@
   },
   "homepage": "https://github.com/Lexo-ux/La-Ruleta-Del-Destino#readme",
   "dependencies": {
-    "@discord/embedded-app-sdk": "^2.5.0"
+    "@discord/embedded-app-sdk": "^2.5.0",
+    "@vercel/functions": "^3.0.0"
   },
   "devDependencies": {
-    "partykit": "^0.0.115",
     "vite": "^8.3.8"
   }
 }

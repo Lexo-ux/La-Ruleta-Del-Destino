@@ -1,28 +1,51 @@
 import { defineConfig } from 'vite';
+import { handleRoomRequest } from './server/handler.js';
+import { createMemoryStore } from './server/store.js';
 
-// Servidor PartyKit local (`npm run dev:party`).
-const PARTYKIT_DEV_TARGET = 'http://localhost:1999';
+/**
+ * Serves `/api/room` during `npm run dev` / `npm run preview` with an in-memory
+ * store, so the shared wheel works locally exactly like on Vercel.
+ */
+function roomApiDevPlugin() {
+  const store = createMemoryStore();
 
-// Reenvía `/ws/*` al servidor PartyKit para que la sincronización viaje por el
-// mismo origen (y por el mismo túnel) que la app. Así, dentro de Discord,
-// `/.proxy/ws/parties/main/<sala>` → túnel → Vite → PartyKit funciona con un
-// solo URL Mapping (`/`).
-const partyProxy = {
-  '^/ws/': {
-    target: PARTYKIT_DEV_TARGET,
-    ws: true,
-    changeOrigin: true,
-    rewrite: (path) => path.replace(/^\/ws/, ''),
-  },
-};
+  const middleware = async (req, res, next) => {
+    if (!req.url || !req.url.startsWith('/api/room')) return next();
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = Buffer.concat(chunks);
+      const request = new Request(`http://${req.headers.host || 'localhost'}${req.url}`, {
+        method: req.method,
+        headers: { 'Content-Type': req.headers['content-type'] || 'application/json' },
+        body: req.method === 'GET' || req.method === 'HEAD' ? undefined : body,
+      });
+      const response = await handleRoomRequest(request, store);
+      res.statusCode = response.status;
+      response.headers.forEach((value, key) => res.setHeader(key, value));
+      res.end(Buffer.from(await response.arrayBuffer()));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  return {
+    name: 'room-api-dev',
+    configureServer(server) {
+      server.middlewares.use(middleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(middleware);
+    },
+  };
+}
 
 export default defineConfig({
+  plugins: [roomApiDevPlugin()],
   server: {
     allowedHosts: true,
-    proxy: partyProxy,
   },
   preview: {
     allowedHosts: true,
-    proxy: partyProxy,
   },
 });
