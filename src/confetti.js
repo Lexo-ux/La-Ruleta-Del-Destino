@@ -1,15 +1,7 @@
-const CONFETTI_COLORS = [
-  '#f5d77f', // Gold Leaf
-  '#d4a843', // Burnished Gold
-  '#a62b2e', // Royal Crimson
-  '#2d68a1', // Knight Sapphire
-  '#35824a', // Sherwood Emerald
-  '#f4ead5', // Ivory Parchment
-  '#c96f2d', // Copper Amber
-];
+import { DEFAULT_THEME_ID, getTheme } from './utils/themes.js';
 
 /**
- * Lightweight HiDPI canvas confetti celebration burst.
+ * Lightweight HiDPI canvas confetti celebration burst, synced with active visual theme.
  */
 export class ConfettiCannon {
   constructor(canvas) {
@@ -18,11 +10,16 @@ export class ConfettiCannon {
     this.particles = [];
     this.rafId = null;
     this.lastTime = 0;
+    this.themeId = DEFAULT_THEME_ID;
 
     this.resize = this.resize.bind(this);
     this.tick = this.tick.bind(this);
     window.addEventListener('resize', this.resize);
     this.resize();
+  }
+
+  setTheme(themeId) {
+    this.themeId = themeId || DEFAULT_THEME_ID;
   }
 
   resize() {
@@ -37,38 +34,46 @@ export class ConfettiCannon {
     this.canvas.height = Math.round(height * dpr);
   }
 
-  burst() {
+  burst({ grand = false } = {}) {
     if (!this.ctx) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) return;
+
     this.resize();
 
-    const count = Math.min(120, Math.max(60, Math.floor(this.width / 8)));
+    const colors = getTheme(this.themeId).confetti;
+    const baseCount = Math.min(130, Math.max(68, Math.floor(this.width / 8)));
+    const count = grand ? Math.round(baseCount * 1.65) : baseCount;
     const origins = [
       { x: this.width * 0.5, y: this.height * 0.42 },
-      { x: this.width * 0.28, y: this.height * 0.48 },
-      { x: this.width * 0.72, y: this.height * 0.48 },
+      { x: this.width * 0.25, y: this.height * 0.48 },
+      { x: this.width * 0.75, y: this.height * 0.48 },
     ];
 
     for (let i = 0; i < count; i++) {
       const origin = origins[i % origins.length];
-      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.9;
-      const speed = 340 + Math.random() * 520;
-      const shape = Math.random() < 0.25 ? 'circle' : 'ribbon';
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 2.05;
+      const speed = (grand ? 420 : 340) + Math.random() * 540;
+      const roll = Math.random();
+      const shape = roll < 0.22 ? 'circle' : roll < 0.4 ? 'diamond' : 'ribbon';
 
       this.particles.push({
-        x: origin.x + (Math.random() - 0.5) * 24,
-        y: origin.y + (Math.random() - 0.5) * 20,
+        x: origin.x + (Math.random() - 0.5) * 28,
+        y: origin.y + (Math.random() - 0.5) * 22,
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 80,
-        size: 6 + Math.random() * 6,
+        vy: Math.sin(angle) * speed - (grand ? 120 : 80),
+        size: (grand ? 7 : 6) + Math.random() * 6,
         aspect: 0.45 + Math.random() * 0.45,
-        color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+        color: colors[i % colors.length],
         rotation: Math.random() * Math.PI * 2,
-        rotationSpeed: (Math.random() - 0.5) * 10,
+        rotationSpeed: (Math.random() - 0.5) * 11,
         tiltPhase: Math.random() * Math.PI * 2,
         tiltSpeed: 6 + Math.random() * 6,
         alpha: 1,
         life: 0,
-        maxLife: 2.2 + Math.random() * 1.1,
+        maxLife: (grand ? 2.8 : 2.2) + Math.random() * 1.1,
         shape,
       });
     }
@@ -107,7 +112,10 @@ export class ConfettiCannon {
       p.tiltPhase += p.tiltSpeed * dt;
 
       const fadeStart = p.maxLife * 0.65;
-      p.alpha = p.life > fadeStart ? Math.max(0, 1 - (p.life - fadeStart) / (p.maxLife - fadeStart)) : 1;
+      p.alpha =
+        p.life > fadeStart
+          ? Math.max(0, 1 - (p.life - fadeStart) / (p.maxLife - fadeStart))
+          : 1;
 
       ctx.save();
       ctx.globalAlpha = p.alpha;
@@ -119,10 +127,24 @@ export class ConfettiCannon {
         ctx.beginPath();
         ctx.arc(0, 0, p.size * 0.42, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.shape === 'diamond') {
+        const s = p.size * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(0, -s);
+        ctx.lineTo(s * 0.7, 0);
+        ctx.lineTo(0, s);
+        ctx.lineTo(-s * 0.7, 0);
+        ctx.closePath();
+        ctx.fill();
       } else {
         const flipScale = Math.cos(p.tiltPhase);
         ctx.scale(1, Math.max(0.2, Math.abs(flipScale)));
-        ctx.fillRect(-p.size / 2, (-p.size * p.aspect) / 2, p.size, p.size * p.aspect);
+        ctx.fillRect(
+          -p.size / 2,
+          (-p.size * p.aspect) / 2,
+          p.size,
+          p.size * p.aspect
+        );
       }
       ctx.restore();
     }

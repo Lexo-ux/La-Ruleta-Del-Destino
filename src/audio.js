@@ -1,21 +1,30 @@
 /**
- * Synthesizes all roulette sound effects locally using Web Audio API.
+ * Synthesizes theme-specific roulette sound effects locally using Web Audio API.
  * Strictly avoids external audio assets to comply with Discord Activity CSP.
  */
 export class SoundEngine {
   constructor(initialMuted = false) {
     this.muted = Boolean(initialMuted);
+    this.profile = 'imperial';
     this.ctx = null;
     this.noiseBuffer = null;
     this.lastTickTime = 0;
+    this.chargeNodes = null;
   }
 
   setMuted(muted) {
     this.muted = Boolean(muted);
+    if (this.muted) {
+      this.stopChargeSound();
+    }
   }
 
   isMuted() {
     return this.muted;
+  }
+
+  setSoundProfile(profile) {
+    this.profile = profile || 'imperial';
   }
 
   ensureContext() {
@@ -38,7 +47,7 @@ export class SoundEngine {
     if (!this.noiseBuffer && this.ctx) {
       try {
         const sampleRate = this.ctx.sampleRate;
-        const length = Math.floor(sampleRate * 0.04);
+        const length = Math.floor(sampleRate * 0.05);
         const buffer = this.ctx.createBuffer(1, length, sampleRate);
         const data = buffer.getChannelData(0);
         for (let i = 0; i < length; i++) {
@@ -59,10 +68,94 @@ export class SoundEngine {
     }
   }
 
-  /**
-   * Plays a crisp mechanical "tic" sound when a slice boundary crosses the pointer.
-   * @param {number} speedRatio Normalized spin speed (0..1)
-   */
+  playUiClick() {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = this.profile === 'cyber' ? 'square' : 'sine';
+      const baseFreq =
+        this.profile === 'cyber'
+          ? 780
+          : this.profile === 'candy'
+            ? 840
+            : this.profile === 'abyss'
+              ? 440
+              : this.profile === 'sakura'
+                ? 660
+                : 520;
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(
+        this.profile === 'candy' ? baseFreq * 1.28 : baseFreq * 0.54,
+        now + 0.024
+      );
+      gain.gain.setValueAtTime(this.profile === 'cyber' ? 0.025 : 0.04, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.03);
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  playSpinLaunch(dramatic = false) {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      if (this.profile === 'cyber') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(180, now);
+        osc.frequency.exponentialRampToValueAtTime(dramatic ? 920 : 640, now + 0.24);
+      } else if (this.profile === 'sakura') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(392, now);
+        osc.frequency.exponentialRampToValueAtTime(261.6, now + 0.34);
+      } else if (this.profile === 'cosmic') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(220, now);
+        osc.frequency.exponentialRampToValueAtTime(440, now + 0.36);
+      } else if (this.profile === 'abyss') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(340, now);
+        osc.frequency.exponentialRampToValueAtTime(160, now + 0.36);
+      } else if (this.profile === 'inferno') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(98, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.32);
+      } else if (this.profile === 'candy') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(330, now);
+        osc.frequency.exponentialRampToValueAtTime(660, now + 0.22);
+      } else {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(dramatic ? 110 : 145, now);
+        osc.frequency.exponentialRampToValueAtTime(52, now + 0.28);
+      }
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(this.profile === 'cyber' ? 0.1 : 0.16, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.36);
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
   playTick(speedRatio = 0.5) {
     if (this.muted) return;
     const ctx = this.ensureContext();
@@ -76,101 +169,304 @@ export class SoundEngine {
       const now = ctx.currentTime;
       const clampedSpeed = Math.max(0, Math.min(1, speedRatio));
 
-      // Woody clapper resonant body
       const osc = ctx.createOscillator();
       const oscGain = ctx.createGain();
-      osc.type = 'triangle';
 
-      const startFreq = 620 + clampedSpeed * 320;
-      const endFreq = 195 + clampedSpeed * 75;
-      osc.frequency.setValueAtTime(startFreq, now);
-      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.028);
-
-      const peakGain = 0.15 + clampedSpeed * 0.08;
-      oscGain.gain.setValueAtTime(0.001, now);
-      oscGain.gain.linearRampToValueAtTime(peakGain, now + 0.002);
-      oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.034);
+      if (this.profile === 'cyber') {
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(980 + clampedSpeed * 520, now);
+        osc.frequency.exponentialRampToValueAtTime(380, now + 0.02);
+        oscGain.gain.setValueAtTime(0.065 + clampedSpeed * 0.03, now);
+        oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.024);
+      } else if (this.profile === 'sakura') {
+        // Hollow bamboo woodblock
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(760 + clampedSpeed * 220, now);
+        osc.frequency.exponentialRampToValueAtTime(520 + clampedSpeed * 100, now + 0.035);
+        oscGain.gain.setValueAtTime(0.14 + clampedSpeed * 0.06, now);
+        oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.042);
+      } else if (this.profile === 'cosmic') {
+        // Crystalline harmonic tick
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1180 + clampedSpeed * 440, now);
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.04);
+        oscGain.gain.setValueAtTime(0.1 + clampedSpeed * 0.05, now);
+        oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.045);
+      } else if (this.profile === 'abyss') {
+        // Underwater sonar bubble blip
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(460 + clampedSpeed * 280, now);
+        osc.frequency.exponentialRampToValueAtTime(780 + clampedSpeed * 260, now + 0.032);
+        oscGain.gain.setValueAtTime(0.11 + clampedSpeed * 0.05, now);
+        oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.042);
+      } else if (this.profile === 'inferno') {
+        // Metallic forge hammer clink
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(1280 + clampedSpeed * 420, now);
+        osc.frequency.exponentialRampToValueAtTime(420, now + 0.036);
+        oscGain.gain.setValueAtTime(0.13 + clampedSpeed * 0.06, now);
+        oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.042);
+      } else if (this.profile === 'candy') {
+        // Bouncy bright marimba carnival pop
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(620 + clampedSpeed * 380, now);
+        osc.frequency.exponentialRampToValueAtTime(920 + clampedSpeed * 300, now + 0.025);
+        oscGain.gain.setValueAtTime(0.13 + clampedSpeed * 0.05, now);
+        oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.036);
+      } else {
+        // Imperial oak / Casino ivory clack
+        osc.type = 'triangle';
+        const base = this.profile === 'casino' ? 760 : 600;
+        osc.frequency.setValueAtTime(base + clampedSpeed * 340, now);
+        osc.frequency.exponentialRampToValueAtTime(190 + clampedSpeed * 80, now + 0.028);
+        oscGain.gain.setValueAtTime(0.14 + clampedSpeed * 0.08, now);
+        oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.034);
+      }
 
       osc.connect(oscGain);
       oscGain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.038);
+      osc.stop(now + 0.048);
 
-      // Crisp hardwood tap transient
-      if (this.noiseBuffer) {
+      if (this.noiseBuffer && (this.profile === 'imperial' || this.profile === 'casino')) {
         const noise = ctx.createBufferSource();
         noise.buffer = this.noiseBuffer;
-
         const filter = ctx.createBiquadFilter();
         filter.type = 'bandpass';
-        filter.frequency.setValueAtTime(1750 + clampedSpeed * 700, now);
-        filter.Q.setValueAtTime(2.8, now);
-
+        filter.frequency.setValueAtTime(1750 + clampedSpeed * 750, now);
+        filter.Q.setValueAtTime(2.6, now);
         const noiseGain = ctx.createGain();
-        noiseGain.gain.setValueAtTime(0.095, now);
+        noiseGain.gain.setValueAtTime(0.09, now);
         noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.024);
-
         noise.connect(filter);
         filter.connect(noiseGain);
         noiseGain.connect(ctx.destination);
         noise.start(now);
       }
     } catch {
-      // Ignore Web Audio errors in headless/restricted environments
+      // Ignore Web Audio errors
     }
   }
 
-  /**
-   * Plays a warm royal heraldic fanfare when a winner is chosen.
-   */
-  playVictory() {
+  playHeartbeat(intensity = 0.5) {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     try {
       const now = ctx.currentTime;
-      // Royal D major trumpet-like triad fanfare (D5, F#5, A5, D6)
-      const notes = [587.33, 739.99, 880.0, 1174.66];
+      const vol = 0.08 + intensity * 0.12;
+      [0, 0.11].forEach((offset, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(i === 0 ? 78 : 62, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(34, now + offset + 0.11);
+
+        gain.gain.setValueAtTime(0.001, now + offset);
+        gain.gain.linearRampToValueAtTime(i === 0 ? vol : vol * 0.72, now + offset + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + offset + 0.13);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.14);
+      });
+    } catch {
+      // Ignore Web Audio errors
+    }
+  }
+
+  playVictory(isChampion = false) {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    try {
+      const now = ctx.currentTime;
+      const scaleMap = {
+        imperial: isChampion
+          ? [293.66, 440.0, 587.33, 739.99, 880.0, 1174.66]
+          : [587.33, 739.99, 880.0, 1174.66],
+        cyber: isChampion
+          ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98]
+          : [523.25, 659.25, 987.77, 1318.51],
+        sakura: isChampion
+          ? [440.0, 493.88, 523.25, 659.25, 783.99, 1046.5]
+          : [523.25, 587.33, 659.25, 987.77],
+        cosmic: isChampion
+          ? [392.0, 587.33, 739.99, 987.77, 1174.66, 1479.98]
+          : [587.33, 880.0, 1108.73, 1318.51],
+        casino: isChampion
+          ? [349.23, 440.0, 523.25, 659.25, 783.99, 1046.5]
+          : [523.25, 659.25, 783.99, 987.77],
+        abyss: isChampion
+          ? [293.66, 369.99, 440.0, 554.37, 659.25, 880.0]
+          : [440.0, 554.37, 659.25, 880.0],
+        inferno: isChampion
+          ? [220.0, 329.63, 440.0, 554.37, 659.25, 880.0]
+          : [329.63, 440.0, 659.25, 880.0],
+        candy: isChampion
+          ? [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5]
+          : [523.25, 659.25, 783.99, 1046.5],
+      };
+
+      const notes = scaleMap[this.profile] || scaleMap.imperial;
+      const primaryWave =
+        this.profile === 'cyber'
+          ? 'square'
+          : this.profile === 'sakura' ||
+              this.profile === 'cosmic' ||
+              this.profile === 'abyss' ||
+              this.profile === 'candy'
+            ? 'sine'
+            : 'triangle';
 
       notes.forEach((freq, idx) => {
-        const start = now + idx * 0.085;
-        const duration = idx === notes.length - 1 ? 0.54 : 0.25;
+        const start = now + idx * (this.profile === 'cyber' ? 0.065 : 0.088);
+        const duration = idx === notes.length - 1 ? (isChampion ? 0.92 : 0.58) : 0.28;
 
         const osc = ctx.createOscillator();
-        const overtone = ctx.createOscillator();
         const gain = ctx.createGain();
-
-        osc.type = 'triangle';
+        osc.type = primaryWave;
         osc.frequency.setValueAtTime(freq, start);
 
-        overtone.type = 'sawtooth';
-        overtone.frequency.setValueAtTime(freq, start);
-
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(2400, start);
-
-        const overtoneGain = ctx.createGain();
-        overtoneGain.gain.setValueAtTime(0.07, start);
-
+        const peak = this.profile === 'cyber' ? 0.085 : 0.14;
         gain.gain.setValueAtTime(0.0001, start);
-        gain.gain.linearRampToValueAtTime(0.16, start + 0.018);
+        gain.gain.linearRampToValueAtTime(peak, start + 0.018);
         gain.gain.exponentialRampToValueAtTime(0.0008, start + duration);
 
         osc.connect(gain);
-        overtone.connect(filter);
-        filter.connect(overtoneGain);
-        overtoneGain.connect(gain);
         gain.connect(ctx.destination);
-
         osc.start(start);
-        overtone.start(start);
-        osc.stop(start + duration + 0.02);
-        overtone.stop(start + duration + 0.02);
+        osc.stop(start + duration + 0.03);
       });
     } catch {
-      // Ignore Web Audio errors in headless/restricted environments
+      // Ignore Web Audio errors
+    }
+  }
+
+  startChargeSound() {
+    if (this.muted || this.chargeNodes) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    try {
+      const now = ctx.currentTime;
+      const oscMain = ctx.createOscillator();
+      const oscSub = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      oscMain.type = this.profile === 'cyber' ? 'sawtooth' : 'triangle';
+      oscSub.type = 'sine';
+      oscMain.frequency.setValueAtTime(115, now);
+      oscSub.frequency.setValueAtTime(57.5, now);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(340, now);
+      filter.Q.setValueAtTime(4.2, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.075, now + 0.08);
+
+      oscMain.connect(filter);
+      oscSub.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+
+      oscMain.start(now);
+      oscSub.start(now);
+
+      this.chargeNodes = { oscMain, oscSub, filter, gain };
+    } catch {
+      this.chargeNodes = null;
+    }
+  }
+
+  updateChargeSound(level = 0) {
+    if (!this.chargeNodes || !this.ctx || this.muted) return;
+    const c = Math.max(0, Math.min(1, Number(level) || 0));
+    try {
+      const now = this.ctx.currentTime;
+      const freq = 115 + c * c * 460;
+      this.chargeNodes.oscMain.frequency.setTargetAtTime(freq, now, 0.04);
+      this.chargeNodes.oscSub.frequency.setTargetAtTime(freq * 0.5, now, 0.04);
+      this.chargeNodes.filter.frequency.setTargetAtTime(340 + c * 2200, now, 0.05);
+      this.chargeNodes.gain.gain.setTargetAtTime(0.055 + c * 0.085, now, 0.04);
+    } catch {
+      // Ignore audio update errors
+    }
+  }
+
+  stopChargeSound() {
+    if (!this.chargeNodes) return;
+    const nodes = this.chargeNodes;
+    this.chargeNodes = null;
+    try {
+      const now = this.ctx ? this.ctx.currentTime : 0;
+      nodes.gain.gain.cancelScheduledValues(now);
+      nodes.gain.gain.setTargetAtTime(0.0001, now, 0.02);
+      nodes.oscMain.stop(now + 0.07);
+      nodes.oscSub.stop(now + 0.07);
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+
+  playAnimeImpact(intensity = 0.9) {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    try {
+      const now = ctx.currentTime;
+      const safeInt = Math.max(0.4, Math.min(1.3, Number(intensity) || 0.9));
+
+      // Punchy anime sub-bass impact drop ("DON!!")
+      const bass = ctx.createOscillator();
+      const bassGain = ctx.createGain();
+      bass.type = 'sine';
+      bass.frequency.setValueAtTime(155 * safeInt, now);
+      bass.frequency.exponentialRampToValueAtTime(36, now + 0.28);
+      bassGain.gain.setValueAtTime(0.001, now);
+      bassGain.gain.linearRampToValueAtTime(0.2 * safeInt, now + 0.012);
+      bassGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.34);
+      bass.connect(bassGain);
+      bassGain.connect(ctx.destination);
+      bass.start(now);
+      bass.stop(now + 0.36);
+
+      // Crisp metallic/energy impact shimmer
+      const shimmer = ctx.createOscillator();
+      const shimmerGain = ctx.createGain();
+      shimmer.type = this.profile === 'cyber' ? 'sawtooth' : 'triangle';
+      shimmer.frequency.setValueAtTime(520 * safeInt, now);
+      shimmer.frequency.exponentialRampToValueAtTime(220, now + 0.16);
+      shimmerGain.gain.setValueAtTime(0.08 * safeInt, now);
+      shimmerGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.18);
+      shimmer.connect(shimmerGain);
+      shimmerGain.connect(ctx.destination);
+      shimmer.start(now);
+      shimmer.stop(now + 0.2);
+
+      if (this.noiseBuffer) {
+        const noise = ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1400, now);
+        filter.Q.setValueAtTime(1.2, now);
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.14 * safeInt, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(ctx.destination);
+        noise.start(now);
+      }
+    } catch {
+      // Ignore audio errors
     }
   }
 }

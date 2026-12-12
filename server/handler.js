@@ -1,4 +1,10 @@
-import { applyAction, createRoom, finalizeSpinIfDone, toClientState } from './room-logic.js';
+import {
+  applyAction,
+  createRoom,
+  finalizeSpinIfDone,
+  reconcileRoomHost,
+  toClientState,
+} from './room-logic.js';
 import { getDefaultStore } from './store.js';
 
 const PRESENCE_TTL_MS = 12000;
@@ -58,7 +64,11 @@ async function touchPresence(store, key, clientId, now) {
     dirty = true;
   }
   if (dirty) await store.set(key, presence, 600);
-  return Math.max(1, Object.keys(presence).length);
+  const activeClientIds = Object.keys(presence);
+  return {
+    participants: Math.max(1, activeClientIds.length),
+    activeClientIds,
+  };
 }
 
 /**
@@ -92,19 +102,25 @@ export async function handleRoomRequest(request, store = getDefaultStore()) {
   const presenceKey = `presence:${roomId}`;
 
   try {
-    const { room, now } = await updateRoom(
+    const presenceNow = Date.now();
+    const { participants, activeClientIds } = await touchPresence(
       store,
-      roomKey,
-      action ? (r, t) => applyAction(r, action, t) : null
+      presenceKey,
+      safeClient,
+      presenceNow
     );
-    const participants = await touchPresence(store, presenceKey, safeClient, now);
+    const { room, now } = await updateRoom(store, roomKey, (r, t) => {
+      const hostChanged = reconcileRoomHost(r, safeClient, activeClientIds);
+      const actionChanged = action ? applyAction(r, action, t, safeClient) : false;
+      return hostChanged || actionChanged;
+    });
     const elapsedMs = room.spin ? Math.max(0, now - room.spin.startedAt) : 0;
 
     return json({
       version: room.version,
       elapsedMs,
       store: store.kind,
-      state: toClientState(room, participants),
+      state: toClientState(room, participants, safeClient),
     });
   } catch (error) {
     console.error('[room]', error);

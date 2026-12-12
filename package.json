@@ -27,6 +27,9 @@
   "homepage": "https://github.com/Lexo-ux/La-Ruleta-Del-Destino#readme",
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0",
+    "@fontsource/cinzel": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
     "@vercel/functions": "^3.0.0"
   },
   "devDependencies": {
