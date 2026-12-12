@@ -1099,7 +1099,13 @@ function handleSpinComplete(winner) {
 
 function openWinnerModal(winner) {
   winnerAccentBar.style.backgroundColor = winner.color;
+  winnerModal.style.setProperty('--winner-color', winner.color || 'var(--accent-mid)');
+  winnerModal.classList.toggle('is-champion', Boolean(winner.isChampion));
   winnerNameEl.textContent = winner.label;
+  // Restart the entrance animations every time the modal opens.
+  winnerModal.classList.remove('is-revealing');
+  void winnerModal.offsetWidth;
+  winnerModal.classList.add('is-revealing');
   copyDiscordLabel.textContent = 'Copiar para Discord';
 
   if (winner.isChampion) {
@@ -1798,6 +1804,12 @@ window.addEventListener('resize', updateWheelSize);
 
 // Boot
 applyThemeVisuals(state.themeId || DEFAULT_THEME_ID);
+// Browsers only allow audio after a gesture: unlock and preload the
+// recorded sound effects on the first interaction.
+['pointerdown', 'keydown'].forEach((type) =>
+  window.addEventListener(type, () => sound.unlock(), { once: true, capture: true })
+);
+
 syncSoundUI();
 updateApp({ syncBulkText: true });
 updateWheelSize();

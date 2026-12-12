@@ -494,6 +494,9 @@
           </svg>
         </button>
 
+        <div class="winner-glow" aria-hidden="true"></div>
+        <div class="winner-hero">
+          <div class="winner-rays" aria-hidden="true"></div>
         <div class="modal-crest-frame">
           <img
             id="winner-crest-img"
@@ -518,11 +521,26 @@
             <path d="M4 15l-1-9 5.5 4.5L12 4l3.5 6.5L21 6l-1 9H4z" />
           </svg>
         </div>
+        </div>
 
         <p id="winner-modal-heading" class="modal-kicker">El destino ha dictado sentencia</p>
         <div id="winner-name" class="winner-name" data-testid="winner-name"></div>
         <p id="winner-meta" class="winner-meta tabular-nums"></p>
         <p id="winner-subnote" class="winner-subnote hidden"></p>
+
+        <div class="modal-actions">
+          <button id="spin-again-btn" type="button" class="btn btn-primary btn-spin-again">
+            Girar de nuevo
+          </button>
+          <div class="modal-actions-row">
+            <button id="remove-winner-btn" type="button" class="btn btn-danger-outline">
+              Quitar ganador
+            </button>
+            <button id="close-modal-btn" type="button" class="btn btn-secondary">
+              Cerrar
+            </button>
+          </div>
+        </div>
 
         <div class="modal-share-row">
           <button id="copy-discord-btn" type="button" class="btn btn-ghost btn-sm">
@@ -542,17 +560,6 @@
           </button>
         </div>
 
-        <div class="modal-actions">
-          <button id="spin-again-btn" type="button" class="btn btn-primary">
-            Girar de nuevo
-          </button>
-          <button id="remove-winner-btn" type="button" class="btn btn-danger">
-            Quitar ganador y seguir
-          </button>
-          <button id="close-modal-btn" type="button" class="btn btn-secondary">
-            Cerrar
-          </button>
-        </div>
       </div>
     </div>
 

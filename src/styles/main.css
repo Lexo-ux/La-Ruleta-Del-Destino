@@ -1877,6 +1877,226 @@ html[data-theme='candy'] .charge-bar-track {
   margin-top: 14px;
 }
 
+/* ---------- Winner celebration ---------- */
+.modal-winner-card {
+  isolation: isolate;
+  padding-top: 26px;
+  background:
+    radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--winner-color) 26%, transparent), transparent 70%),
+    var(--surface-panel);
+  border-color: color-mix(in srgb, var(--winner-color) 55%, var(--border-strong));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--winner-color) 25%, transparent),
+    0 0 60px color-mix(in srgb, var(--winner-color) 30%, transparent),
+    0 24px 64px rgba(0, 0, 0, 0.75);
+}
+
+.modal-backdrop#winner-modal {
+  --winner-color: var(--accent-mid);
+}
+
+.modal-winner-card .modal-accent-bar {
+  height: 4px;
+  box-shadow: 0 0 18px var(--winner-color);
+}
+
+.winner-glow {
+  position: absolute;
+  inset: -40% -20% auto;
+  height: 70%;
+  z-index: -1;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--winner-color) 35%, transparent), transparent);
+  filter: blur(8px);
+  pointer-events: none;
+}
+
+.winner-hero {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  margin: 0 auto 8px;
+  display: grid;
+  place-items: center;
+}
+
+.winner-rays {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--winner-color) 60%, #ffe6a3) 0deg 7deg,
+    transparent 7deg 22.5deg
+  );
+  -webkit-mask: radial-gradient(circle, transparent 30%, #000 42%, transparent 72%);
+  mask: radial-gradient(circle, transparent 30%, #000 42%, transparent 72%);
+  animation: winnerRaysSpin 14s linear infinite;
+  opacity: 0.85;
+}
+
+.winner-hero .modal-crest-frame {
+  position: relative;
+  margin: 0;
+  width: 84px;
+  height: 84px;
+  border-color: var(--winner-color);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--winner-color) 22%, transparent),
+    0 0 28px color-mix(in srgb, var(--winner-color) 55%, transparent),
+    0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.modal-winner-card .winner-name {
+  font-size: clamp(1.9rem, 6vw, 2.5rem);
+  line-height: 1.12;
+  margin: 2px 0 8px;
+  color: var(--text-primary);
+  text-shadow:
+    0 0 22px color-mix(in srgb, var(--winner-color) 70%, transparent),
+    0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.modal-winner-card .modal-kicker {
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 0.74rem;
+}
+
+.modal-winner-card .winner-meta {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--winner-color) 14%, var(--surface-deep));
+  border: 1px solid color-mix(in srgb, var(--winner-color) 35%, transparent);
+  color: var(--text-secondary);
+}
+
+#winner-modal.is-champion .winner-rays {
+  animation-duration: 7s;
+  opacity: 1;
+}
+
+#winner-modal.is-champion .modal-winner-card .winner-name {
+  background: linear-gradient(180deg, #fff6d6 0%, var(--accent-bright) 45%, var(--accent-mid) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.modal-actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.btn-spin-again {
+  min-height: 46px;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+}
+
+.btn-danger-outline {
+  background-color: transparent;
+  color: #f3a3a3;
+  border: 1px solid rgba(210, 74, 74, 0.55);
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background-color: rgba(166, 40, 42, 0.22);
+  color: #ffd0d0;
+}
+
+html[data-theme='sakura'] .btn-danger-outline,
+html[data-theme='candy'] .btn-danger-outline {
+  color: #b3202e;
+  border-color: rgba(179, 32, 46, 0.45);
+}
+
+.modal-winner-card .modal-share-row {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Staged entrance: rays burst, crest drops, name stamps in */
+#winner-modal.is-revealing .winner-hero {
+  animation: winnerCrestDrop 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+#winner-modal.is-revealing .modal-kicker {
+  animation: winnerFadeUp 0.4s ease-out 0.15s both;
+}
+
+#winner-modal.is-revealing .winner-name {
+  animation: winnerStamp 0.5s cubic-bezier(0.2, 1.5, 0.35, 1) 0.22s both;
+}
+
+#winner-modal.is-revealing .winner-meta,
+#winner-modal.is-revealing .winner-subnote,
+#winner-modal.is-revealing .modal-actions,
+#winner-modal.is-revealing .modal-share-row {
+  animation: winnerFadeUp 0.4s ease-out 0.4s both;
+}
+
+@keyframes winnerRaysSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes winnerCrestDrop {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-25deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+
+@keyframes winnerStamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.8);
+    filter: blur(6px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.94);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes winnerFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winner-rays,
+  #winner-modal.is-revealing .winner-hero,
+  #winner-modal.is-revealing .modal-kicker,
+  #winner-modal.is-revealing .winner-name,
+  #winner-modal.is-revealing .winner-meta,
+  #winner-modal.is-revealing .winner-subnote,
+  #winner-modal.is-revealing .modal-actions,
+  #winner-modal.is-revealing .modal-share-row {
+    animation: none;
+  }
+}
+
 /* Presets & Saved Wheels Modal */
 .save-wheel-form {
   display: flex;

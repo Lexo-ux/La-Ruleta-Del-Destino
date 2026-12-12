@@ -1,7 +1,57 @@
+import { SFX_URLS } from './utils/sfx-manifest.js';
+
 /**
- * Synthesizes theme-specific roulette sound effects locally using Web Audio API.
- * Strictly avoids external audio assets to comply with Discord Activity CSP.
+ * Theme-aware roulette sound effects.
+ *
+ * Plays the recorded samples bundled in `src/assets/sfx/` (generated with
+ * ElevenLabs, served from our own origin so they respect Discord's CSP).
+ * Any sample that is missing falls back to the Web Audio synth below.
  */
+const SAMPLE_VOLUME = {
+  'ui-click': 0.45,
+  tick: 0.55,
+  launch: 0.8,
+  'launch-dramatic': 0.9,
+  impact: 0.85,
+  heartbeat: 0.8,
+  victory: 0.8,
+  champion: 0.85,
+  'charge-loop': 0.6,
+};
+
+/** Removes leading/trailing near-silence so short cues fire instantly. */
+function trimSilence(ctx, buffer, threshold = 0.012) {
+  const channels = buffer.numberOfChannels;
+  const len = buffer.length;
+  let start = len;
+  let end = 0;
+  for (let c = 0; c < channels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < len; i++) {
+      if (Math.abs(data[i]) > threshold) {
+        if (i < start) start = i;
+        break;
+      }
+    }
+    for (let i = len - 1; i >= 0; i--) {
+      if (Math.abs(data[i]) > threshold) {
+        if (i > end) end = i;
+        break;
+      }
+    }
+  }
+  if (start >= end) return buffer;
+  const pad = Math.floor(buffer.sampleRate * 0.004);
+  start = Math.max(0, start - pad);
+  end = Math.min(len, end + pad * 4);
+  if (start === 0 && end === len) return buffer;
+  const out = ctx.createBuffer(channels, end - start, buffer.sampleRate);
+  for (let c = 0; c < channels; c++) {
+    out.copyToChannel(buffer.getChannelData(c).subarray(start, end), c);
+  }
+  return out;
+}
+
 export class SoundEngine {
   constructor(initialMuted = false) {
     this.muted = Boolean(initialMuted);
@@ -10,6 +60,159 @@ export class SoundEngine {
     this.noiseBuffer = null;
     this.lastTickTime = 0;
     this.chargeNodes = null;
+    this.sampleCharge = null;
+    this.buffers = new Map();
+    this.loadingSamples = null;
+  }
+
+  /** Fetches and decodes every bundled sample once (after a user gesture). */
+  loadSamples() {
+    if (this.loadingSamples || !this.ctx) return this.loadingSamples;
+    const ctx = this.ctx;
+    this.loadingSamples = Promise.all(
+      Object.entries(SFX_URLS).map(async ([name, url]) => {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) return;
+          const raw = await res.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(raw);
+          this.buffers.set(name, name === 'charge-loop' ? decoded : trimSilence(ctx, decoded));
+        } catch {
+          // Keep the synth fallback for this sound
+        }
+      })
+    );
+    return this.loadingSamples;
+  }
+
+  getBuffer(key) {
+    return this.buffers.get(`${key}-${this.profile}`) || this.buffers.get(key) || null;
+  }
+
+  /**
+   * Plays a decoded sample. Returns false when it is not available so the
+   * caller can fall back to the synth.
+   */
+  playSample(key, { volume = 1, rate = 1, detune = 0 } = {}) {
+    if (this.muted) return true;
+    const ctx = this.ensureContext();
+    if (!ctx) return true;
+    const buffer = this.getBuffer(key);
+    if (!buffer) return false;
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.value = rate;
+      if (detune) src.detune.value = detune;
+      const gain = ctx.createGain();
+      gain.gain.value = (SAMPLE_VOLUME[key] ?? 0.7) * volume;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  playUiClick() {
+    if (!this.playSample('ui-click', { rate: 0.96 + Math.random() * 0.08 })) this.synthPlayUiClick();
+  }
+
+  playSpinLaunch(dramatic = false) {
+    const key = dramatic && this.getBuffer('launch-dramatic') ? 'launch-dramatic' : 'launch';
+    if (!this.playSample(key)) this.synthPlaySpinLaunch(dramatic);
+  }
+
+  playTick(speedRatio = 0.5) {
+    if (this.muted) return;
+    const buffer = this.getBuffer('tick');
+    if (!buffer) {
+      this.synthPlayTick(speedRatio);
+      return;
+    }
+    const nowMs = performance.now();
+    if (nowMs - this.lastTickTime < 28) return;
+    this.lastTickTime = nowMs;
+    const speed = Math.max(0, Math.min(1, speedRatio));
+    this.playSample('tick', {
+      volume: 0.55 + speed * 0.45,
+      rate: 0.94 + speed * 0.16 + (Math.random() - 0.5) * 0.04,
+    });
+  }
+
+  playHeartbeat(intensity = 0.5) {
+    if (!this.playSample('heartbeat', { volume: 0.6 + intensity * 0.5 })) {
+      this.synthPlayHeartbeat(intensity);
+    }
+  }
+
+  playVictory(isChampion = false) {
+    const key = isChampion && this.getBuffer('champion') ? 'champion' : 'victory';
+    if (!this.playSample(key)) this.synthPlayVictory(isChampion);
+  }
+
+  playAnimeImpact(intensity = 0.9) {
+    const safe = Math.max(0.4, Math.min(1.3, Number(intensity) || 0.9));
+    if (!this.playSample('impact', { volume: 0.55 + safe * 0.4, rate: 1.06 - safe * 0.08 })) {
+      this.synthPlayAnimeImpact(intensity);
+    }
+  }
+
+  startChargeSound() {
+    if (this.muted || this.chargeNodes || this.sampleCharge) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const buffer = this.getBuffer('charge-loop');
+    if (!buffer) {
+      this.synthStartChargeSound();
+      return;
+    }
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      const gain = ctx.createGain();
+      const now = ctx.currentTime;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(SAMPLE_VOLUME['charge-loop'] * 0.6, now + 0.08);
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+      this.sampleCharge = { src, gain };
+    } catch {
+      this.sampleCharge = null;
+      this.synthStartChargeSound();
+    }
+  }
+
+  updateChargeSound(level = 0) {
+    if (!this.sampleCharge) {
+      this.synthUpdateChargeSound(level);
+      return;
+    }
+    if (!this.ctx || this.muted) return;
+    const c = Math.max(0, Math.min(1, Number(level) || 0));
+    const now = this.ctx.currentTime;
+    // Pitch and volume rise as the charge builds up ("ゴゴゴ" → "ドドドド!!").
+    this.sampleCharge.src.playbackRate.setTargetAtTime(0.85 + c * c * 0.75, now, 0.05);
+    this.sampleCharge.gain.gain.setTargetAtTime(SAMPLE_VOLUME['charge-loop'] * (0.55 + c * 0.6), now, 0.05);
+  }
+
+  stopChargeSound() {
+    if (this.sampleCharge) {
+      const { src, gain } = this.sampleCharge;
+      this.sampleCharge = null;
+      try {
+        const now = this.ctx ? this.ctx.currentTime : 0;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setTargetAtTime(0.0001, now, 0.03);
+        src.stop(now + 0.15);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    this.synthStopChargeSound();
   }
 
   setMuted(muted) {
@@ -63,12 +266,12 @@ export class SoundEngine {
   }
 
   unlock() {
-    if (!this.muted) {
-      this.ensureContext();
+    if (!this.muted && this.ensureContext()) {
+      this.loadSamples();
     }
   }
 
-  playUiClick() {
+  synthPlayUiClick() {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -103,7 +306,7 @@ export class SoundEngine {
     }
   }
 
-  playSpinLaunch(dramatic = false) {
+  synthPlaySpinLaunch(dramatic = false) {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -156,7 +359,7 @@ export class SoundEngine {
     }
   }
 
-  playTick(speedRatio = 0.5) {
+  synthPlayTick(speedRatio = 0.5) {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -248,7 +451,7 @@ export class SoundEngine {
     }
   }
 
-  playHeartbeat(intensity = 0.5) {
+  synthPlayHeartbeat(intensity = 0.5) {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -277,7 +480,7 @@ export class SoundEngine {
     }
   }
 
-  playVictory(isChampion = false) {
+  synthPlayVictory(isChampion = false) {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -346,7 +549,7 @@ export class SoundEngine {
     }
   }
 
-  startChargeSound() {
+  synthStartChargeSound() {
     if (this.muted || this.chargeNodes) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -384,7 +587,7 @@ export class SoundEngine {
     }
   }
 
-  updateChargeSound(level = 0) {
+  synthUpdateChargeSound(level = 0) {
     if (!this.chargeNodes || !this.ctx || this.muted) return;
     const c = Math.max(0, Math.min(1, Number(level) || 0));
     try {
@@ -399,7 +602,7 @@ export class SoundEngine {
     }
   }
 
-  stopChargeSound() {
+  synthStopChargeSound() {
     if (!this.chargeNodes) return;
     const nodes = this.chargeNodes;
     this.chargeNodes = null;
@@ -414,7 +617,7 @@ export class SoundEngine {
     }
   }
 
-  playAnimeImpact(intensity = 0.9) {
+  synthPlayAnimeImpact(intensity = 0.9) {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
