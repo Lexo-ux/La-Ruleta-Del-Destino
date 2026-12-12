@@ -4,10 +4,10 @@ Discord Activity interactiva para hacer sorteos, dinámicas y ruletas de decisio
 
 ## Características
 
-- **100% compatible con la CSP de Discord:** sin CDNs externos, sin Google Fonts y sin imágenes ni audios remotos. Todo se renderiza localmente con CSS/SVG/Canvas y efectos de sonido sintetizados mediante Web Audio API.
+- **100% compatible con la CSP de Discord:** sin CDNs externos, sin Google Fonts y sin imágenes ni audios remotos. Todo se renderiza localmente con CSS/SVG/Canvas, y los efectos de sonido (generados con ElevenLabs) se empaquetan con Vite y se sirven desde el mismo dominio.
 - **Ruleta HiDPI en `<canvas>`:** renderizado nítido (`devicePixelRatio`), ajuste automático de texto para 2 hasta 30+ opciones, física de rebote en el puntero superior y cálculo exacto del ganador.
 - **Gestión práctica de opciones:** agregar rápido con `Enter`, **edición en bloque** (`textarea` línea por línea), mezclar, eliminar individualmente, limpiar lista, modo eliminación automática y persistencia en `localStorage`.
-- **Feedback visual y sonoro:** sonido tipo *tic* al cruzar divisores, fanfarria de victoria, botón de silenciar, confeti en `<canvas>`, modal de ganador e historial de los últimos 5 resultados.
+- **Feedback visual y sonoro:** *tic* y fanfarria de victoria propios de cada tema, carga de energía, impactos anime con onomatopeyas, latido de suspenso, botón de silenciar, confeti en `<canvas>`, modal de ganador e historial de los últimos 5 resultados.
 - **Detección automática de entorno:** funciona conectado a Discord (`frame_id` presente) o en **Modo Local** directamente desde cualquier navegador.
 
 ---
@@ -84,3 +84,12 @@ La ruleta compartida es la de **quien lanzó la actividad**: el primer participa
 - La píldora superior dice **"Sin conexión"** → `/api/room` no responde. Abre `https://tu-proyecto.vercel.app/api/room?id=prueba` en el navegador: debe devolver un JSON con `state`.
 - Asegúrate de que los cambios están en **producción** (rama `main`); los despliegues *preview* no los usa Discord.
 - Todos deben estar en la **misma instancia** de la actividad: los demás deben pulsar **"Unirse"** a la actividad que ya está en curso en el canal de voz, no lanzar una nueva.
+
+## Efectos de sonido
+
+Los sonidos viven en `src/assets/sfx/` y se detectan solos (`src/utils/sfx-manifest.js`). Convención de nombres:
+
+- Compartidos: `ui-click`, `launch`, `launch-dramatic`, `impact`, `heartbeat`, `charge-loop`, `champion`.
+- Por tema: `tick-<perfil>` y `victory-<perfil>` (perfiles: `imperial`, `cyber`, `sakura`, `cosmic`, `casino`, `abyss`, `inferno`, `candy`).
+
+Para reemplazar un sonido basta con dejar un `.mp3` con el mismo nombre. Si falta alguno, `src/audio.js` usa el sintetizador de Web Audio como respaldo.
