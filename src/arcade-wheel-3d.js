@@ -1,9 +1,24 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import {
+  FloorReflection,
+  LensGradeShader,
+  createNeonEnvironment,
+  enableFloorReflection,
+} from './arcade-3d-fx.js';
+import {
+  FrameBudgetMonitor,
+  QUALITY_PRESETS,
+  THERMAL_STATE,
+  estimateInitialTier,
+  isMobileDevice,
+  resolveTier,
+} from './utils/render-quality.js';
 import { computeSliceLayout, normalizeOptions } from './utils/wheel-math.js';
 import {
   ARCADE_CAMERA_PRESETS,
@@ -53,15 +68,15 @@ function detectSoftwareWebGL() {
   try {
     const probeCanvas = document.createElement('canvas');
     const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
-    if (!gl) return { supported: false, isSoftwareGl: true };
+    if (!gl) return { supported: false, isSoftwareGl: true, gpuName: '' };
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param) || '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    return { supported: true, isSoftwareGl };
+    return { supported: true, isSoftwareGl, gpuName: gpu };
   } catch {
-    return { supported: false, isSoftwareGl: true };
+    return { supported: false, isSoftwareGl: true, gpuName: '' };
   }
 }
 
@@ -88,6 +103,29 @@ export class ArcadeWheel3D {
     const probe = detectSoftwareWebGL();
     this.supported = probe.supported;
     this.isSoftwareGl = probe.isSoftwareGl;
+
+    // Adaptive quality: device hints pick a starting tier, frame times and
+    // Discord's mobile thermal state can only lower it afterwards.
+    this.baseTier = estimateInitialTier({
+      isSoftwareGl: this.isSoftwareGl,
+      isMobile: isMobileDevice({
+        userAgent: navigator.userAgent,
+        maxTouchPoints: navigator.maxTouchPoints,
+        platform: navigator.platform,
+      }),
+      deviceMemory: navigator.deviceMemory,
+      cores: navigator.hardwareConcurrency,
+      gpuName: probe.gpuName,
+    });
+    // Debug/QA override: ?calidad=0..3 pins the tier and disables auto-downgrade
+    const pinParam = new URLSearchParams(window.location.search).get('calidad');
+    const pinned = pinParam === null || pinParam === '' ? NaN : Number(pinParam);
+    this.pinnedTier = Number.isInteger(pinned) && pinned >= 0 && pinned <= 3 && !this.isSoftwareGl ? pinned : null;
+    if (this.pinnedTier !== null) this.baseTier = this.pinnedTier;
+    this.thermalState = THERMAL_STATE.UNHANDLED;
+    this.tier = resolveTier({ baseTier: this.baseTier, thermalState: this.thermalState });
+    this.quality = QUALITY_PRESETS[this.tier];
+    this.frameMonitor = new FrameBudgetMonitor();
 
     this.active = false;
     this.disposed = false;
@@ -155,11 +193,9 @@ export class ArcadeWheel3D {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2)
-    );
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatioCap));
+    this.renderer.shadowMap.enabled = this.quality.shadows;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const canvas = this.renderer.domElement;
     canvas.className = 'arcade-3d-canvas';
@@ -173,11 +209,9 @@ export class ArcadeWheel3D {
     this.scene.background = new THREE.Color(0x04070f);
     this.scene.fog = new THREE.FogExp2(0x04070f, 0.032);
 
-    // PMREM RoomEnvironment for realistic metallic brushed-graphite reflections
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envRenderTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    // Dark neon studio environment: metal reflects light strips over near-black
+    this.envRenderTarget = createNeonEnvironment(this.renderer);
     this.scene.environment = this.envRenderTarget.texture;
-    pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(52, 1.25, 0.1, 65);
     const initialPose = computeArcadeCameraPose({ presetId: this.cameraPresetId, aspect: 1.25 });
@@ -242,35 +276,102 @@ export class ArcadeWheel3D {
     this.buildCobaltCorePodium();
     this.buildCoreHologramProjector();
     this.buildParticles();
-    this.buildPostProcessing();
+    this.applyQuality(this.tier, { force: true });
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
     }
   }
 
+  disposePostProcessing() {
+    for (const pass of this.composer?.passes || []) pass.dispose?.();
+    this.composer?.dispose();
+    this.composer = null;
+    this.bloomPass = null;
+    this.lensPass = null;
+    this.smaaPass = null;
+    this.outputPass = null;
+  }
+
   buildPostProcessing() {
-    if (this.isSoftwareGl) {
-      this.composer = null;
-      this.bloomPass = null;
-      this.outputPass = null;
-      return;
+    this.disposePostProcessing();
+    const q = this.quality;
+    if (!q.post) return;
+
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q.msaa });
+    this.composer = new EffectComposer(this.renderer, target);
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+
+    // Bloom only on what is genuinely brighter than the metal: LEDs, core, beams
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.width, this.height), 0.5, 0.42, 0.86);
+    this.composer.addPass(this.bloomPass);
+
+    this.outputPass = new OutputPass();
+    this.composer.addPass(this.outputPass);
+
+    if (q.smaa) {
+      this.smaaPass = new SMAAPass();
+      this.composer.addPass(this.smaaPass);
     }
 
-    this.composer = new EffectComposer(this.renderer);
-    this.renderPass = new RenderPass(this.scene, this.camera);
-    // Subtle cinematic neon bloom targeting emissive LED strips, edges, and core energy
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(this.width, this.height),
-      0.42,
-      0.44,
-      0.72
-    );
-    this.outputPass = new OutputPass();
+    if (q.lens) {
+      this.lensPass = new ShaderPass(LensGradeShader);
+      if (this.tier <= 1) this.lensPass.uniforms.uAberration.value = 0.001;
+      this.composer.addPass(this.lensPass);
+    }
 
-    this.composer.addPass(this.renderPass);
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(this.outputPass);
+    this.composer.setSize(this.width, this.height);
+  }
+
+  /** Switches every tier-dependent feature. Cheap to call; no-ops when unchanged. */
+  applyQuality(tier, { force = false } = {}) {
+    if (!this.renderer) return;
+    const next = Math.max(0, Math.min(3, tier));
+    if (!force && next === this.tier) return;
+    this.tier = next;
+    this.quality = QUALITY_PRESETS[next];
+    const q = this.quality;
+
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatioCap));
+    this.renderer.setSize(this.width, this.height, false);
+    if (this.renderer.shadowMap.enabled !== q.shadows) {
+      this.renderer.shadowMap.enabled = q.shadows;
+      if (this.keyLight) this.keyLight.castShadow = q.shadows;
+      this.renderer.shadowMap.needsUpdate = true;
+      this.shadowMapReady = false;
+    }
+
+    // Planar floor reflection
+    this.floorReflection?.dispose();
+    this.floorReflection = null;
+    if (q.reflector > 0 && this.floorMesh) {
+      const pr = this.renderer.getPixelRatio();
+      this.floorReflection = new FloorReflection({
+        width: this.width * pr,
+        height: this.height * pr,
+        scale: q.reflector,
+        plane: this.floorMesh,
+      });
+    }
+    if (this.floorReflUniforms) {
+      this.floorReflUniforms.uReflStrength.value = this.floorReflection ? 1.5 : 0;
+      if (this.floorReflection) {
+        this.floorReflUniforms.uReflTex.value = this.floorReflection.texture;
+        this.floorReflUniforms.uReflMatrix.value = this.floorReflection.textureMatrix;
+      }
+    }
+
+    this.buildPostProcessing();
+    this.frameMonitor.reset();
+    if (this.mountEl) this.mountEl.dataset.qualityTier = String(next);
+    if (this.active) this.requestRender();
+  }
+
+  /** Discord THERMAL_STATE_UPDATE (mobile): caps quality while the phone is hot. */
+  setThermalState(state) {
+    this.thermalState = state;
+    this.applyQuality(resolveTier({ baseTier: this.baseTier, thermalState: state }));
   }
 
   buildLighting() {
@@ -280,9 +381,10 @@ export class ArcadeWheel3D {
 
     // Crisp grazing metallic key light
     const keyLight = new THREE.DirectionalLight(0xe8f4ff, 1.85);
+    this.keyLight = keyLight;
     keyLight.position.set(4.8, 8.2, 4.6);
-    keyLight.castShadow = !this.isSoftwareGl;
-    if (keyLight.castShadow) {
+    keyLight.castShadow = this.quality.shadows;
+    if (!this.isSoftwareGl) {
       keyLight.shadow.mapSize.width = 1024;
       keyLight.shadow.mapSize.height = 1024;
       keyLight.shadow.camera.near = 1;
@@ -441,10 +543,13 @@ export class ArcadeWheel3D {
       metalness: 0.84,
       envMapIntensity: 0.11,
     });
+    this.floorReflUniforms = enableFloorReflection(floorMat);
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, FLOOR_Y, PODIUM_Z);
+    floor.updateMatrixWorld(true);
     floor.receiveShadow = !this.isSoftwareGl;
+    this.floorMesh = floor;
     this.scene.add(floor);
 
     // 5. Subtle Expanding Cyan Holographic Floor Pulse Ring around the Podium
@@ -1201,6 +1306,10 @@ export class ArcadeWheel3D {
     if (this.composer) {
       this.composer.setSize(this.width, this.height);
     }
+    if (this.floorReflection) {
+      const pr = this.renderer.getPixelRatio();
+      this.floorReflection.setSize(this.width * pr, this.height * pr);
+    }
     if (this.bloomPass) {
       this.bloomPass.resolution.set(this.width, this.height);
     }
@@ -1243,11 +1352,18 @@ export class ArcadeWheel3D {
   }
 
   renderFrame() {
+    // The reflection pass reuses the shadow map (it doesn't update it), so it
+    // only runs once the main pass has produced one.
+    if (this.floorReflection && (this.shadowMapReady || !this.renderer.shadowMap.enabled)) {
+      this.floorReflection.render(this.renderer, this.scene, this.camera, [this.floorMesh]);
+    }
+    if (this.lensPass) this.lensPass.uniforms.uTime.value = this.elapsedSec;
     if (this.composer && !this.isSoftwareGl) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+    this.shadowMapReady = true;
   }
 
   afterDraw(cb) {
@@ -1293,10 +1409,16 @@ export class ArcadeWheel3D {
           this.frameId = 0;
           return;
         }
-        const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameNow) / 1000));
+        const rawDt = (now - this.lastFrameNow) / 1000;
+        const dt = Math.min(0.05, Math.max(0.001, rawDt));
         this.lastFrameNow = now;
         this.updateScene(dt);
         this.renderFrame();
+        if (this.pinnedTier === null && !document.hidden && this.frameMonitor.sample(rawDt, this.tier)) {
+          console.info(`[Arcade3D] Bajando calidad gráfica a nivel ${this.tier - 1} para mantener la fluidez`);
+          this.baseTier = this.tier - 1;
+          this.applyQuality(this.baseTier);
+        }
         this.frameId = requestAnimationFrame(loop);
       };
       this.frameId = requestAnimationFrame(loop);
@@ -1588,15 +1710,8 @@ export class ArcadeWheel3D {
         d.dispose();
       }
     }
-    if (this.bloomPass) {
-      this.bloomPass.dispose();
-    }
-    if (this.outputPass && typeof this.outputPass.dispose === 'function') {
-      this.outputPass.dispose();
-    }
-    if (this.composer && typeof this.composer.dispose === 'function') {
-      this.composer.dispose();
-    }
+    this.disposePostProcessing();
+    this.floorReflection?.dispose();
     if (this.envRenderTarget) {
       this.envRenderTarget.dispose();
     }

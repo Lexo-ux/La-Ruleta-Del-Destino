@@ -1905,7 +1905,14 @@ updateApp({ syncBulkText: true });
 updateWheelSize();
 stageFx.start();
 
-initDiscordEnvironment(updateDiscordStatus).then(({ isDiscord, roomId }) => {
+initDiscordEnvironment(updateDiscordStatus).then(({ isDiscord, sdk, roomId }) => {
+  // Mobile clients report device heat; the 3D stage lowers its quality while hot.
+  if (isDiscord && sdk) {
+    sdk
+      .subscribe('THERMAL_STATE_UPDATE', ({ thermal_state }) => arcade3D?.setThermalState(thermal_state))
+      .catch(() => {}); // desktop/web clients may not support it
+  }
+
   if (requireSync && !isDiscord && !hasServerState) {
     state.options = localSnapshot.options.map((o) => ({ ...o }));
     state.history = [...localSnapshot.history];
