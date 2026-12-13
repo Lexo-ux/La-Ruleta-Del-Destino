@@ -53,6 +53,53 @@ function tracePolygon(ctx, cx, cy, r, sides, rotationOffset = 0) {
   ctx.closePath();
 }
 
+// --- Neon (cyber) color helpers -------------------------------------------
+const rgbCache = new Map();
+function hexToRgb(hex) {
+  if (rgbCache.has(hex)) return rgbCache.get(hex);
+  let h = String(hex || '#000').replace('#', '');
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+  const n = parseInt(h.slice(0, 6), 16) || 0;
+  const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  rgbCache.set(hex, rgb);
+  return rgb;
+}
+function rgba(hex, a) {
+  const [r, g, b] = hexToRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+function mixHex(hex, other, t) {
+  const a = hexToRgb(hex);
+  const b = hexToRgb(other);
+  const c = a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+function luminance(hex) {
+  const [r, g, b] = hexToRgb(hex).map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** Cheap bloom: wide translucent passes under the current path, then the core. */
+function glowStroke(ctx, color, width, alpha = 1, spread = 1) {
+  ctx.strokeStyle = rgba(color, 0.12 * alpha);
+  ctx.lineWidth = width + 9 * spread;
+  ctx.stroke();
+  ctx.strokeStyle = rgba(color, 0.28 * alpha);
+  ctx.lineWidth = width + 4 * spread;
+  ctx.stroke();
+  ctx.strokeStyle = rgba(color, alpha);
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+
+/** The glowing tube color for a slice: vivid fills glow in their own hue,
+ *  deep fills glow in their (bright) label color. */
+function neonTone(palette) {
+  return luminance(palette.bg) > 0.12 ? palette.bg : palette.text;
+}
+
 export class RouletteWheel {
   constructor(canvas, callbacks = {}) {
     this.canvas = canvas;
@@ -676,6 +723,8 @@ export class RouletteWheel {
       ctx.fillText('Agrega opciones para comenzar', cx, cy + hubR + 28);
       ctx.restore();
     } else {
+      const isNeon = wTheme.rimStyle === 'cyber';
+
       // 4. Weighted Slices
       for (let i = 0; i < count; i++) {
         const slice = this.layout[i];
@@ -686,6 +735,14 @@ export class RouletteWheel {
           this.winnerHighlightIndex >= 0 &&
           !this.isSpinning &&
           this.winnerHighlightIndex !== i;
+
+        if (isNeon) {
+          this.drawNeonSlice(ctx, cx, cy, wheelR, hubR, start, end, palette, count, {
+            dim: isWinnerDim,
+            win: this.winnerHighlightIndex === i && !this.isSpinning,
+          });
+          continue;
+        }
 
         ctx.save();
         ctx.beginPath();
@@ -744,6 +801,7 @@ export class RouletteWheel {
 
       // 5. Theme-Specific Slice Surface Texture & Motifs
       this.drawSliceOverlay(ctx, cx, cy, wheelR, hubR, wTheme);
+      if (isNeon) this.drawNeonDividers(ctx, cx, cy, wheelR, hubR, count, now);
 
       // 6. Auto-fitted Slice Labels
       const pointerLen = Math.max(15, outerRimR * 0.18);
@@ -794,6 +852,46 @@ export class RouletteWheel {
         );
         ctx.font = `700 ${fontSize}px ${fontFamily}`;
 
+        const xPos = isLeftHalf ? -outerTextR : outerTextR;
+
+        if (isNeon) {
+          // Neon-sign lettering: soft colored bloom + bright core
+          const tone = neonTone(palette);
+          const dimmed = this.winnerHighlightIndex >= 0 && !this.isSpinning && this.winnerHighlightIndex !== i;
+          ctx.globalAlpha = dimmed ? 0.45 : 1;
+          const drawLines = () => {
+            if (lines.length === 2) {
+              const lineOffset = fontSize * 0.62;
+              ctx.fillText(lines[0], xPos, -lineOffset);
+              ctx.fillText(lines[1], xPos, lineOffset);
+            } else {
+              ctx.fillText(lines[0], xPos, 0);
+            }
+          };
+          if (count <= 24 && !this.isSpinning) {
+            ctx.shadowColor = rgba(tone, 0.95);
+            ctx.shadowBlur = Math.max(6, fontSize * 0.7);
+            ctx.fillStyle = rgba(tone, 0.9);
+            drawLines();
+            ctx.shadowBlur = 0;
+          }
+          if (this.isSpinning) {
+            ctx.fillStyle = rgba(tone, 0.35);
+            ctx.save();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = rgba(tone, 0.35);
+            lines.forEach((line, li) => {
+              const y = lines.length === 2 ? (li ? 1 : -1) * fontSize * 0.62 : 0;
+              ctx.strokeText(line, xPos, y);
+            });
+            ctx.restore();
+          }
+          ctx.fillStyle = mixHex(tone, '#ffffff', 0.62);
+          drawLines();
+          ctx.restore();
+          continue;
+        }
+
         const isDarkInk =
           palette.text.startsWith('#0') ||
           palette.text.startsWith('#1') ||
@@ -806,7 +904,6 @@ export class RouletteWheel {
         }
 
         ctx.fillStyle = palette.text;
-        const xPos = isLeftHalf ? -outerTextR : outerTextR;
         if (lines.length === 2) {
           const lineOffset = fontSize * 0.62;
           ctx.fillText(lines[0], xPos, -lineOffset);
@@ -975,6 +1072,159 @@ export class RouletteWheel {
     ctx.restore();
   }
 
+  /** Smoked-glass slice tinted by its color, lit from the rim by a neon tube. */
+  drawNeonSlice(ctx, cx, cy, wheelR, hubR, start, end, palette, count, { dim, win }) {
+    const tone = neonTone(palette);
+    const boost = win ? 1.45 : dim ? 0.45 : 1;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, wheelR, start, end);
+    ctx.closePath();
+
+    // Dark glass that brightens toward the rim (pre-mixed into one opaque gradient)
+    const base = mixHex(palette.bg, '#03050b', 0.62);
+    const tint = ctx.createRadialGradient(cx, cy, hubR * 0.6, cx, cy, wheelR);
+    tint.addColorStop(0, mixHex(base, palette.bg, 0.12 * boost));
+    tint.addColorStop(0.5, mixHex(base, palette.bg, 0.3 * boost));
+    tint.addColorStop(0.84, mixHex(base, tone, 0.5 * boost));
+    tint.addColorStop(1, mixHex(base, tone, Math.min(1, 0.78 * boost)));
+    ctx.fillStyle = tint;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** Pre-renders the parts of the neon glass that don't rotate, once per size. */
+  getNeonGlassLayer(wheelR, hubR) {
+    if (typeof document === 'undefined') return null;
+    const key = `${wheelR.toFixed(1)}|${hubR.toFixed(1)}|${this.dpr}`;
+    if (this.neonGlass?.key === key) return this.neonGlass.canvas;
+
+    const d = wheelR * 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(d * this.dpr);
+    canvas.height = Math.ceil(d * this.dpr);
+    const g = canvas.getContext('2d');
+    g.scale(this.dpr, this.dpr);
+    const c = wheelR;
+
+    g.beginPath();
+    g.arc(c, c, wheelR, 0, Math.PI * 2);
+    g.clip();
+
+    // Holographic HUD reticle rings
+    g.strokeStyle = 'rgba(0, 240, 255, 0.2)';
+    g.lineWidth = 1;
+    [0.42, 0.68, 0.94].forEach((ratio, idx) => {
+      g.beginPath();
+      g.setLineDash(idx === 1 ? [8, 6] : []);
+      g.arc(c, c, wheelR * ratio, 0, Math.PI * 2);
+      g.stroke();
+    });
+    g.setLineDash([]);
+
+    // Soft core glow
+    const vignette = g.createRadialGradient(c, c, hubR, c, c, wheelR);
+    vignette.addColorStop(0, 'rgba(0, 229, 255, 0.12)');
+    vignette.addColorStop(0.65, 'rgba(0, 0, 0, 0)');
+    vignette.addColorStop(1, 'rgba(2, 6, 18, 0.12)');
+    g.fillStyle = vignette;
+    g.fillRect(0, 0, d, d);
+
+    // CRT scanlines
+    g.fillStyle = 'rgba(0, 0, 0, 0.16)';
+    for (let y = 0; y < d; y += 3) g.fillRect(0, y, d, 1);
+
+    // Glass sheen across the top-left
+    const sheen = g.createLinearGradient(0, 0, wheelR * 1.2, wheelR * 1.2);
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.13)');
+    sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0.03)');
+    sheen.addColorStop(0.46, 'rgba(255, 255, 255, 0)');
+    g.fillStyle = sheen;
+    g.fillRect(0, 0, d, d);
+
+    // Inner shadow at the rim for depth
+    const depth = g.createRadialGradient(c, c, wheelR * 0.82, c, c, wheelR);
+    depth.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    depth.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
+    g.fillStyle = depth;
+    g.fillRect(0, 0, d, d);
+
+    this.neonGlass = { key, canvas };
+    return canvas;
+  }
+
+  /** Glowing spokes, idle radar sweep and per-slice neon tubes (these rotate). */
+  drawNeonDividers(ctx, cx, cy, wheelR, hubR, count, now) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, wheelR, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Glowing spokes
+    if (count > 1) {
+      ctx.lineCap = 'round';
+      for (let i = 0; i < count; i++) {
+        const a = this.angle + this.layout[i].startAngle;
+        const x1 = cx + Math.cos(a) * (hubR + 4);
+        const y1 = cy + Math.sin(a) * (hubR + 4);
+        const x2 = cx + Math.cos(a) * wheelR;
+        const y2 = cy + Math.sin(a) * wheelR;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        if (count <= 24) glowStroke(ctx, '#00f0ff', 2.4, 0.6, 0.6);
+        ctx.strokeStyle = 'rgba(220, 253, 255, 0.85)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+
+    // Slow sweeping radar beam while idle, faster while spinning
+    const sweep = ((now || 0) / (this.isSpinning ? 600 : 3800)) % (Math.PI * 2);
+    const beam = ctx.createConicGradient && !this.isSpinning
+      ? ctx.createConicGradient(sweep, cx, cy)
+      : null;
+    if (beam) {
+      beam.addColorStop(0, 'rgba(0, 240, 255, 0.1)');
+      beam.addColorStop(0.06, 'rgba(0, 240, 255, 0)');
+      beam.addColorStop(0.94, 'rgba(0, 240, 255, 0)');
+      beam.addColorStop(1, 'rgba(0, 240, 255, 0.1)');
+      ctx.fillStyle = beam;
+      ctx.fillRect(cx - wheelR, cy - wheelR, wheelR * 2, wheelR * 2);
+    }
+
+    // Neon tubes hugging the rim, one per slice (inset so neighbours don't merge)
+    ctx.lineCap = 'round';
+    for (let i = 0; i < count; i++) {
+      const slice = this.layout[i];
+      const start = this.angle + slice.startAngle;
+      const end = this.angle + slice.endAngle;
+      const span = end - start;
+      const inset = Math.min(span * 0.18, 0.04);
+      if (span <= inset * 2.2) continue;
+      const palette = getThemeSlicePalette(this.themeId, i, count);
+      const tone = neonTone(palette);
+      const hasWinner = this.winnerHighlightIndex >= 0 && !this.isSpinning;
+      const win = hasWinner && this.winnerHighlightIndex === i;
+      const dim = hasWinner && !win;
+      ctx.beginPath();
+      ctx.arc(cx, cy, wheelR - 6, start + inset, end - inset);
+      if (count <= 24 && !dim) {
+        glowStroke(ctx, tone, win ? 5 : 3.6, 1, win ? 1.6 : 1);
+      } else {
+        ctx.strokeStyle = rgba(tone, dim ? 0.3 : 1);
+        ctx.lineWidth = count > 24 ? 2 : 3.6;
+        ctx.stroke();
+      }
+      ctx.strokeStyle = `rgba(255, 255, 255, ${dim ? 0.2 : 0.8})`;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   drawRim(ctx, cx, cy, outerRimR, rimThickness, wheelR, wTheme) {
     ctx.save();
     const rimGrad = ctx.createRadialGradient(
@@ -1010,6 +1260,29 @@ export class RouletteWheel {
     ctx.stroke();
 
     if (wTheme.rimStyle === 'cyber') {
+      // Bloom on the outer neon trim
+      ctx.save();
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.1)';
+      ctx.lineWidth = 14;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.2)';
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.restore();
+
+      // Brushed carbon micro-ticks around the rim body
+      const tIn = wheelR + rimThickness * 0.3;
+      const tOut = wheelR + rimThickness * 0.7;
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(120, 200, 255, 0.12)';
+      for (let i = 0; i < 64; i++) {
+        const a = (i / 64) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * tIn, cy + Math.sin(a) * tIn);
+        ctx.lineTo(cx + Math.cos(a) * tOut, cy + Math.sin(a) * tOut);
+        ctx.stroke();
+      }
+
       // Tactical segmented armor notches at 8 cardinal points
       for (let i = 0; i < 8; i++) {
         const a = (i * Math.PI) / 4;
@@ -1151,7 +1424,11 @@ export class RouletteWheel {
     ctx.fill();
     ctx.lineWidth = Math.max(2, rimThickness * 0.13);
     ctx.strokeStyle = wTheme.innerBezel;
-    ctx.stroke();
+    if (wTheme.rimStyle === 'cyber') {
+      glowStroke(ctx, wTheme.innerBezel, ctx.lineWidth, 1, 0.8);
+    } else {
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1162,25 +1439,9 @@ export class RouletteWheel {
     ctx.clip();
 
     if (wTheme.sliceTexture === 'hud-grid') {
-      // Cyber holographic HUD concentric reticle rings
-      ctx.strokeStyle = 'rgba(0, 240, 255, 0.2)';
-      ctx.lineWidth = 1;
-      [0.42, 0.68, 0.94].forEach((ratio, idx) => {
-        ctx.beginPath();
-        if (idx === 1) ctx.setLineDash([8, 6]);
-        else ctx.setLineDash([]);
-        ctx.arc(cx, cy, wheelR * ratio, 0, Math.PI * 2);
-        ctx.stroke();
-      });
-      ctx.setLineDash([]);
-
-      // Subtle glossy scanline vignette
-      const cyberVignette = ctx.createRadialGradient(cx, cy, hubR, cx, cy, wheelR);
-      cyberVignette.addColorStop(0, 'rgba(0, 229, 255, 0.12)');
-      cyberVignette.addColorStop(0.65, 'rgba(0, 0, 0, 0)');
-      cyberVignette.addColorStop(1, 'rgba(2, 6, 18, 0.42)');
-      ctx.fillStyle = cyberVignette;
-      ctx.fillRect(cx - wheelR, cy - wheelR, wheelR * 2, wheelR * 2);
+      // Static glass layer (reticle, vignette, scanlines, sheen, rim shadow), cached
+      const layer = this.getNeonGlassLayer(wheelR, hubR);
+      if (layer) ctx.drawImage(layer, cx - wheelR, cy - wheelR, wheelR * 2, wheelR * 2);
     } else if (wTheme.sliceTexture === 'washi') {
       // Sunlit warm rice-paper softness & delicate gold inner rings
       const washiGrad = ctx.createRadialGradient(
@@ -1563,7 +1824,21 @@ export class RouletteWheel {
 
       ctx.lineWidth = Math.max(2.4, hubR * 0.1);
       ctx.strokeStyle = canSpin ? '#00f0ff' : ringStops[0];
+      if (canSpin) {
+        ctx.shadowColor = '#00f0ff';
+        ctx.shadowBlur = this.isHoveringHub ? 22 : 14;
+      }
       ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Pulsing reactor core glow
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 520);
+      const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, hubR * 0.9);
+      core.addColorStop(0, `rgba(0, 240, 255, ${canSpin ? 0.16 + pulse * 0.14 : 0.06})`);
+      core.addColorStop(1, 'rgba(0, 240, 255, 0)');
+      tracePolygon(ctx, cx, cy, hubR * 0.92, 8, Math.PI / 8);
+      ctx.fillStyle = core;
+      ctx.fill();
 
       // Inner glowing cyber energy arcs
       for (let i = 0; i < 4; i++) {
