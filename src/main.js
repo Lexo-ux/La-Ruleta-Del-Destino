@@ -14,6 +14,7 @@ import { SoundEngine } from './audio.js';
 import { ConfettiCannon } from './confetti.js';
 import { StageFxEngine } from './stage-fx.js';
 import { RouletteWheel } from './wheel.js';
+import { ArcadeWheel3D } from './arcade-wheel-3d.js';
 import {
   compute3DTilt,
   computeChargeLevel,
@@ -82,6 +83,9 @@ const iconSoundOn = document.getElementById('icon-sound-on');
 const iconSoundOff = document.getElementById('icon-sound-off');
 
 const wheelStage = document.getElementById('wheel-stage');
+const arcade3dMount = document.getElementById('arcade-3d-mount');
+const arcadeCamBar = document.getElementById('arcade-cam-bar');
+const camButtons = Array.from(document.querySelectorAll('.cam-btn'));
 const stageFxCanvas = document.getElementById('stage-fx-canvas');
 const wheelStageBox = document.getElementById('wheel-stage-box');
 const wheelCanvas = document.getElementById('wheel-canvas');
@@ -239,6 +243,9 @@ function schedule3DUpdate() {
     wheelStage.style.setProperty('--bg-shift-x', `${tilt.bgShiftX}px`);
     wheelStage.style.setProperty('--bg-shift-y', `${tilt.bgShiftY}px`);
     wheel.set3DState(tilt);
+    if (arcade3D?.active) {
+      arcade3D.setPointerParallax(tiltState.currentX, tiltState.currentY, tiltState.spinBurst);
+    }
 
     const settled =
       !chargeState.active &&
@@ -257,10 +264,15 @@ function schedule3DUpdate() {
 
 function syncStageFxAnchor() {
   const stageRect = wheelStage.getBoundingClientRect();
-  const canvasRect = wheelCanvas.getBoundingClientRect();
   if (stageRect.width > 0 && stageRect.height > 0) {
     stageFx.resize(stageRect.width, stageRect.height);
   }
+  if (arcade3D?.active && stageRect.width > 0 && stageRect.height > 0) {
+    const r = Math.min(stageRect.width, stageRect.height) * 0.29;
+    stageFx.setWheelAnchor(stageRect.width * 0.5, stageRect.height * 0.47, r);
+    return;
+  }
+  const canvasRect = wheelCanvas.getBoundingClientRect();
   if (canvasRect.width > 0 && canvasRect.height > 0) {
     const geom = wheel.getGeometry();
     const cx = canvasRect.left - stageRect.left + geom.cx;
@@ -269,8 +281,22 @@ function syncStageFxAnchor() {
   }
 }
 
+let arcade3D = null;
+
+function setWheelOptions(options) {
+  wheel.setOptions(options);
+  if (arcade3D?.isAvailable()) {
+    arcade3D.setOptions(options);
+  }
+}
+
 const wheel = new RouletteWheel(wheelCanvas, {
-  onTick: (speedRatio) => sound.playTick(speedRatio),
+  onTick: (speedRatio) => {
+    sound.playTick(speedRatio);
+    if (arcade3D?.active && speedRatio > 0.18) {
+      arcade3D.spawnTickSparks(3, 0.7 + speedRatio * 0.75);
+    }
+  },
   onHeartbeat: (intensity) => {
     sound.playHeartbeat(intensity);
     wheelStage.classList.add('is-dramatic-tension');
@@ -286,10 +312,33 @@ const wheel = new RouletteWheel(wheelCanvas, {
       }
     }
   },
-  onComplete: handleSpinComplete,
+  onRenderFrame: (snapshot) => {
+    if (arcade3D?.active) {
+      arcade3D.syncWheelSnapshot(snapshot);
+    }
+  },
+  onComplete: (winner) => {
+    if (arcade3D?.active) {
+      arcade3D.spawnTickSparks(16, 1.45);
+    }
+    handleSpinComplete(winner);
+  },
   onCenterClick: () => startSpin(0.55),
   onHubPointerDown: () => beginCharge('hub'),
   onHubPointerUp: () => releaseCharge('hub'),
+});
+
+arcade3D = new ArcadeWheel3D(arcade3dMount, {
+  onHubPointerDown: () => beginCharge('hub'),
+  onHubPointerUp: () => releaseCharge('hub'),
+  onDragSpin: () => startSpin(0.55),
+  onManualAngleDelta: (diff) => wheel.nudgeAngle(diff),
+  onContextLost: () => {
+    wheelStage.classList.remove('is-arcade-3d');
+    arcadeCamBar.classList.add('hidden');
+    stageFx.setSuppressAmbient(false);
+    wheel.setExternal3DMode(false);
+  },
 });
 
 const syncClient = new RoomSyncClient({
@@ -351,6 +400,19 @@ function applyThemeVisuals(themeId) {
   wheel.setTheme(theme.id);
   stageFx.setTheme(theme.id);
   confetti.setTheme(theme.id);
+
+  const useArcade3D = theme.id === 'cyber' && Boolean(arcade3D?.isAvailable());
+  wheelStage.classList.toggle('is-arcade-3d', useArcade3D);
+  arcadeCamBar.classList.toggle('hidden', !useArcade3D);
+  stageFx.setSuppressAmbient(useArcade3D);
+  if (arcade3D?.isAvailable()) {
+    arcade3D.setActive(useArcade3D);
+    if (useArcade3D) {
+      arcade3D.setOptions(state.options);
+    }
+  }
+  wheel.setExternal3DMode(useArcade3D);
+  syncStageFxAnchor();
   renderThemesGrid();
 }
 
@@ -431,7 +493,7 @@ function applyServerState(serverState, elapsedMs = 0) {
     });
   }
 
-  wheel.setOptions(state.options);
+  setWheelOptions(state.options);
 
   if (serverState.spin) {
     const spin = serverState.spin;
@@ -489,13 +551,14 @@ function applyServerSpinStart(serverState, elapsedMs = 0) {
   state.gameMode = serverState.gameMode || state.gameMode;
   state.royaleRound = Number(serverState.royaleRound) || 0;
   eliminationToggle.checked = state.eliminationMode;
-  wheel.setOptions(state.options);
+  setWheelOptions(state.options);
 
   const spin = serverState.spin;
   if (activeSpinStartedAt !== spin.startedAt) {
     activeSpinStartedAt = spin.startedAt;
     finishedSpinStartedAt = null;
     closeWinnerModal();
+    arcade3D?.clearWinnerHologram();
     sound.unlock();
     sound.playSpinLaunch(Boolean(spin.dramatic));
     if (performance.now() - lastLocalLaunchAt > 600) {
@@ -822,7 +885,7 @@ function syncControlsState() {
 }
 
 function updateApp({ skipOptionsRender = false } = {}) {
-  wheel.setOptions(state.options);
+  setWheelOptions(state.options);
   if (!skipOptionsRender) {
     renderOptionsList();
   }
@@ -961,6 +1024,7 @@ function releaseCharge(source) {
 function startSpin(chargePower = 0) {
   if (wheel.isSpinning || state.options.length < 2) return;
   closeWinnerModal();
+  arcade3D?.clearWinnerHologram();
   sound.unlock();
 
   const safePower = Math.max(0, Math.min(1, Number(chargePower) || 0));
@@ -1059,10 +1123,14 @@ function handleSpinComplete(winner) {
     confetti.burst({ grand: modalPayload.isChampion });
 
     lastWinner = modalPayload;
+    if (arcade3D?.active) {
+      arcade3D.showWinnerHologram(modalPayload);
+    }
     updateApp();
+    const modalDelayMs = arcade3D?.active ? 3400 : 220;
     setTimeout(() => {
       if (lastWinner === modalPayload) openWinnerModal(lastWinner);
-    }, 220);
+    }, modalDelayMs);
     return;
   }
 
@@ -1091,10 +1159,14 @@ function handleSpinComplete(winner) {
   confetti.burst({ grand: modalPayload.isChampion });
 
   lastWinner = modalPayload;
+  if (arcade3D?.active) {
+    arcade3D.showWinnerHologram(modalPayload);
+  }
   syncControlsState();
+  const modalDelayMs = arcade3D?.active ? 3400 : 220;
   setTimeout(() => {
     if (lastWinner === modalPayload) openWinnerModal(lastWinner);
-  }, 220);
+  }, modalDelayMs);
 }
 
 function openWinnerModal(winner) {
@@ -1362,6 +1434,10 @@ function selectTheme(themeId) {
 }
 
 function updateWheelSize() {
+  const stageRect = wheelStage.getBoundingClientRect();
+  if (arcade3D?.isAvailable() && stageRect.width > 0 && stageRect.height > 0) {
+    arcade3D.resize(stageRect.width, stageRect.height);
+  }
   const rect = wheelStageBox.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
   const maxCap = window.innerHeight <= 430 ? 340 : 540;
@@ -1453,7 +1529,7 @@ optionsListEl.addEventListener('input', (e) => {
   const liveLabel = input.value.trim().slice(0, 80);
   if (!liveLabel) return;
   state.options[idx] = { ...state.options[idx], label: liveLabel };
-  wheel.setOptions(state.options);
+  setWheelOptions(state.options);
 });
 
 optionsListEl.addEventListener('keydown', (e) => {
@@ -1469,7 +1545,7 @@ optionsListEl.addEventListener('keydown', (e) => {
     input.value = prev;
     if (Number.isInteger(idx) && state.options[idx] && prev) {
       state.options[idx] = { ...state.options[idx], label: prev };
-      wheel.setOptions(state.options);
+      setWheelOptions(state.options);
     }
     input.blur();
   }
@@ -1487,7 +1563,7 @@ optionsListEl.addEventListener('focusout', (e) => {
   if (!cleaned) {
     input.value = original;
     state.options[idx] = { ...state.options[idx], label: original };
-    wheel.setOptions(state.options);
+    setWheelOptions(state.options);
     return;
   }
 
@@ -1495,7 +1571,7 @@ optionsListEl.addEventListener('focusout', (e) => {
   input.dataset.original = cleaned;
   input.setAttribute('aria-label', `Editar opción ${idx + 1}: ${cleaned}`);
   state.options[idx] = { ...state.options[idx], label: cleaned };
-  wheel.setOptions(state.options);
+  setWheelOptions(state.options);
 
   if (cleaned !== original) {
     if (!requireSync || hasServerState) {
@@ -1555,6 +1631,20 @@ modeButtons.forEach((btn) => {
     state.gameMode = nextMode;
     if (nextMode === 'royale') state.royaleRound = 0;
     updateApp();
+  });
+});
+
+camButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const camId = btn.dataset.cam;
+    if (!camId || !arcade3D?.isAvailable()) return;
+    sound.playUiClick();
+    arcade3D.setCameraPreset(camId);
+    camButtons.forEach((b) => {
+      const isAct = b.dataset.cam === camId;
+      b.classList.toggle('active', isAct);
+      b.setAttribute('aria-checked', String(isAct));
+    });
   });
 });
 
