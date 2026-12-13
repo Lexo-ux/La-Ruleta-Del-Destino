@@ -14,6 +14,12 @@
       content="Ruleta interactiva sincronizada para Discord con pesos personalizados, modo Último en Pie, temas épicos y tarjetas compartibles."
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;600;700;800;900&family=Rajdhani:wght@500;600;700&display=swap"
+    />
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
   <body>
@@ -118,6 +124,11 @@
         <section class="wheel-stage" id="wheel-stage" aria-label="Ruleta interactiva">
           <div class="stage-backdrop" aria-hidden="true"></div>
           <div class="stage-scrim" aria-hidden="true"></div>
+          <div
+            id="arcade-3d-mount"
+            class="arcade-3d-mount hidden"
+            data-testid="arcade-3d-mount"
+          ></div>
           <canvas
             id="stage-fx-canvas"
             class="stage-fx-canvas"
@@ -147,34 +158,71 @@
           </div>
 
           <div class="wheel-controls">
-            <div class="mode-switcher" role="radiogroup" aria-label="Modo de juego">
-              <button
-                type="button"
-                class="mode-btn active"
-                data-mode="classic"
-                role="radio"
-                aria-checked="true"
+            <div class="stage-controls-row">
+              <div class="mode-switcher" role="radiogroup" aria-label="Modo de juego">
+                <button
+                  type="button"
+                  class="mode-btn active"
+                  data-mode="classic"
+                  role="radio"
+                  aria-checked="true"
+                >
+                  Clásico
+                </button>
+                <button
+                  type="button"
+                  class="mode-btn"
+                  data-mode="royale"
+                  role="radio"
+                  aria-checked="false"
+                >
+                  Último en pie
+                </button>
+                <button
+                  type="button"
+                  class="mode-btn"
+                  data-mode="dramatic"
+                  role="radio"
+                  aria-checked="false"
+                >
+                  Dramático
+                </button>
+              </div>
+
+              <div
+                id="arcade-cam-bar"
+                class="arcade-cam-bar hidden"
+                role="radiogroup"
+                aria-label="Ángulo de cámara 3D"
               >
-                Clásico
-              </button>
-              <button
-                type="button"
-                class="mode-btn"
-                data-mode="royale"
-                role="radio"
-                aria-checked="false"
-              >
-                Último en pie
-              </button>
-              <button
-                type="button"
-                class="mode-btn"
-                data-mode="dramatic"
-                role="radio"
-                aria-checked="false"
-              >
-                Dramático
-              </button>
+                <button
+                  type="button"
+                  class="cam-btn active"
+                  data-cam="hero"
+                  role="radio"
+                  aria-checked="true"
+                >
+                  Ángulo 3D
+                </button>
+                <button
+                  type="button"
+                  class="cam-btn"
+                  data-cam="front"
+                  role="radio"
+                  aria-checked="false"
+                >
+                  Frontal
+                </button>
+                <button
+                  type="button"
+                  class="cam-btn"
+                  data-cam="cabinet"
+                  role="radio"
+                  aria-checked="false"
+                >
+                  Cabina
+                </button>
+              </div>
             </div>
 
             <div

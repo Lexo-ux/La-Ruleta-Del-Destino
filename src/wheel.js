@@ -65,7 +65,10 @@ export class RouletteWheel {
     this.onCenterClick = callbacks.onCenterClick || (() => {});
     this.onHubPointerDown = callbacks.onHubPointerDown || null;
     this.onHubPointerUp = callbacks.onHubPointerUp || null;
+    this.onRenderFrame = callbacks.onRenderFrame || null;
 
+    this.external3DMode = false;
+    this.spinSpeedRatio = 0;
     this.options = [];
     this.layout = [];
     this.themeId = DEFAULT_THEME_ID;
@@ -127,6 +130,37 @@ export class RouletteWheel {
       }
     });
     this.canvas.addEventListener('click', this.handleClick);
+  }
+
+  setExternal3DMode(enabled) {
+    this.external3DMode = Boolean(enabled);
+    if (this.external3DMode) {
+      this.emitRenderSnapshot();
+    } else {
+      this.draw();
+    }
+  }
+
+  emitRenderSnapshot() {
+    if (!this.onRenderFrame) return;
+    this.onRenderFrame({
+      angle: this.angle,
+      pointerAngle: this.pointerAngle,
+      chargeLevel: this.chargeLevel,
+      isCharging: this.isCharging,
+      isSpinning: this.isSpinning,
+      spinSpeedRatio: this.spinSpeedRatio,
+      isCelebrating: this.isCelebrating,
+      celebrationProgress: this.celebrationProgress,
+      winnerHighlightIndex: this.winnerHighlightIndex,
+    });
+  }
+
+  nudgeAngle(diff) {
+    if (this.isSpinning || this.options.length < 2 || !Number.isFinite(diff)) return;
+    this.angle = normalizeAngle(this.angle + diff);
+    this.reportPointerSlice();
+    this.draw();
   }
 
   setTheme(themeId) {
@@ -431,6 +465,7 @@ export class RouletteWheel {
 
       this.angle = this.startAngle + (this.targetAngle - this.startAngle) * eased;
       const liveSpeedRatio = Math.pow(1 - t, 1.85);
+      this.spinSpeedRatio = liveSpeedRatio;
       this.onSpinProgress(t, liveSpeedRatio);
 
       const currentIdx = getWeightedWinnerIndex(this.angle, this.options);
@@ -459,6 +494,7 @@ export class RouletteWheel {
       if (t >= 1) {
         this.angle = this.targetAngle;
         this.isSpinning = false;
+        this.spinSpeedRatio = 0;
         this.onSpinProgress(1, 0);
         const winnerIdx = getWeightedWinnerIndex(this.angle, this.options);
         const slice = this.layout[winnerIdx];
@@ -602,6 +638,10 @@ export class RouletteWheel {
   }
 
   draw(now = performance.now()) {
+    if (this.external3DMode) {
+      this.emitRenderSnapshot();
+      return;
+    }
     const ctx = this.ctx;
     if (!ctx) return;
 

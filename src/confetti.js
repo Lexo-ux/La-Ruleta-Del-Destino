@@ -43,28 +43,37 @@ export class ConfettiCannon {
 
     this.resize();
 
+    const isCyberMicro = this.themeId === 'cyber';
     const colors = getTheme(this.themeId).confetti;
-    const baseCount = Math.min(130, Math.max(68, Math.floor(this.width / 8)));
-    const count = grand ? Math.round(baseCount * 1.65) : baseCount;
-    const origins = [
-      { x: this.width * 0.5, y: this.height * 0.42 },
-      { x: this.width * 0.25, y: this.height * 0.48 },
-      { x: this.width * 0.75, y: this.height * 0.48 },
-    ];
+    const baseCount = isCyberMicro
+      ? Math.min(72, Math.max(42, Math.floor(this.width / 16)))
+      : Math.min(130, Math.max(68, Math.floor(this.width / 8)));
+    const count = grand ? Math.round(baseCount * 1.5) : baseCount;
+    const origins = isCyberMicro
+      ? [{ x: this.width * 0.5, y: this.height * 0.52 }]
+      : [
+          { x: this.width * 0.5, y: this.height * 0.42 },
+          { x: this.width * 0.25, y: this.height * 0.48 },
+          { x: this.width * 0.75, y: this.height * 0.48 },
+        ];
 
     for (let i = 0; i < count; i++) {
       const origin = origins[i % origins.length];
-      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 2.05;
-      const speed = (grand ? 420 : 340) + Math.random() * 540;
+      const angle = isCyberMicro
+        ? -Math.PI / 2 + (Math.random() - 0.5) * 1.45
+        : -Math.PI / 2 + (Math.random() - 0.5) * 2.05;
+      const speed = isCyberMicro
+        ? (grand ? 240 : 190) + Math.random() * 290
+        : (grand ? 420 : 340) + Math.random() * 540;
       const roll = Math.random();
-      const shape = roll < 0.22 ? 'circle' : roll < 0.4 ? 'diamond' : 'ribbon';
+      const shape = isCyberMicro ? 'micro-glow' : roll < 0.22 ? 'circle' : roll < 0.4 ? 'diamond' : 'ribbon';
 
       this.particles.push({
-        x: origin.x + (Math.random() - 0.5) * 28,
-        y: origin.y + (Math.random() - 0.5) * 22,
+        x: origin.x + (Math.random() - 0.5) * (isCyberMicro ? 76 : 28),
+        y: origin.y + (Math.random() - 0.5) * (isCyberMicro ? 36 : 22),
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - (grand ? 120 : 80),
-        size: (grand ? 7 : 6) + Math.random() * 6,
+        vy: Math.sin(angle) * speed - (isCyberMicro ? 90 : grand ? 120 : 80),
+        size: isCyberMicro ? 1.8 + Math.random() * 2.2 : (grand ? 7 : 6) + Math.random() * 6,
         aspect: 0.45 + Math.random() * 0.45,
         color: colors[i % colors.length],
         rotation: Math.random() * Math.PI * 2,
@@ -73,8 +82,9 @@ export class ConfettiCannon {
         tiltSpeed: 6 + Math.random() * 6,
         alpha: 1,
         life: 0,
-        maxLife: (grand ? 2.8 : 2.2) + Math.random() * 1.1,
+        maxLife: (grand ? 2.6 : 2.0) + Math.random() * 1.0,
         shape,
+        gravityScale: isCyberMicro ? 0.24 : 1,
       });
     }
 
@@ -105,7 +115,7 @@ export class ConfettiCannon {
       }
 
       p.vx *= Math.pow(drag, dt * 60);
-      p.vy = p.vy * Math.pow(drag, dt * 60) + gravity * dt;
+      p.vy = p.vy * Math.pow(drag, dt * 60) + gravity * (p.gravityScale ?? 1) * dt;
       p.x += p.vx * dt + Math.sin(p.life * 5 + p.tiltPhase) * 18 * dt;
       p.y += p.vy * dt;
       p.rotation += p.rotationSpeed * dt;
@@ -120,14 +130,28 @@ export class ConfettiCannon {
       ctx.save();
       ctx.globalAlpha = p.alpha;
       ctx.translate(p.x, p.y);
-      ctx.rotate(p.rotation);
       ctx.fillStyle = p.color;
 
-      if (p.shape === 'circle') {
+      if (p.shape === 'micro-glow') {
+        ctx.globalCompositeOperation = 'lighter';
+        // Soft outer luminous halo
+        ctx.globalAlpha = p.alpha * 0.28;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        // Crisp bright micro core
+        ctx.globalAlpha = p.alpha * 0.92;
+        ctx.fillStyle = '#e8ffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.shape === 'circle') {
+        ctx.rotate(p.rotation);
         ctx.beginPath();
         ctx.arc(0, 0, p.size * 0.42, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.shape === 'diamond') {
+        ctx.rotate(p.rotation);
         const s = p.size * 0.55;
         ctx.beginPath();
         ctx.moveTo(0, -s);
@@ -137,6 +161,7 @@ export class ConfettiCannon {
         ctx.closePath();
         ctx.fill();
       } else {
+        ctx.rotate(p.rotation);
         const flipScale = Math.cos(p.tiltPhase);
         ctx.scale(1, Math.max(0.2, Math.abs(flipScale)));
         ctx.fillRect(

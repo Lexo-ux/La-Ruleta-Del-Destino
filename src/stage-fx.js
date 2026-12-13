@@ -53,6 +53,7 @@ export class StageFxEngine {
     this.anchorR = 200;
 
     // Dynamic FX state
+    this.suppressAmbient = false;
     this.chargeLevel = 0;
     this.isCharging = false;
     this.spinSpeedRatio = 0;
@@ -133,6 +134,10 @@ export class StageFxEngine {
 
   setSpinSpeed(speedRatio) {
     this.spinSpeedRatio = clamp(Number(speedRatio) || 0, 0, 1);
+  }
+
+  setSuppressAmbient(suppress) {
+    this.suppressAmbient = Boolean(suppress);
   }
 
   seedAmbientParticles() {
@@ -541,8 +546,10 @@ export class StageFxEngine {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
 
-    // Layer 1: Living Theme Ambient Atmosphere
-    this.drawAmbientParticles(ctx, now);
+    // Layer 1: Living Theme Ambient Atmosphere (skipped when 3D WebGL handles ambient depth)
+    if (!this.suppressAmbient) {
+      this.drawAmbientParticles(ctx, now);
+    }
 
     // Layer 2: Anime Radial Speedlines (集中線) during charge, fast spin, or impact
     const chargeTier = getChargeTier(this.chargeLevel);

@@ -36,37 +36,52 @@ html[data-theme='imperial'] {
 }
 
 html[data-theme='cyber'] {
-  --surface-deep: #060910;
-  --surface-base: #0b101c;
-  --surface-panel: #0f1626;
-  --surface-elevated: #162138;
-  --surface-hover: #1e2d4d;
-  --hud-glass: rgba(7, 11, 20, 0.84);
+  --surface-deep: #04070f;
+  --surface-base: #080d18;
+  --surface-panel: #0d1322;
+  --surface-elevated: #121b2e;
+  --surface-hover: #19253d;
+  --hud-glass: rgba(7, 12, 23, 0.72);
 
-  --accent-bright: #4ff5ff;
-  --accent-mid: #00d0e6;
-  --accent-dark: #00829e;
-  --accent-ink: #041219;
+  --accent-bright: #7ef9ff;
+  --accent-mid: #00e5ff;
+  --accent-dark: #0284c7;
+  --accent-ink: #04070f;
 
-  --text-primary: #edf8ff;
-  --text-secondary: #a5c4d9;
-  --text-muted: #6c89a3;
+  --text-primary: #eef8ff;
+  --text-secondary: #a5bfd9;
+  --text-muted: #667e9c;
 
-  --danger: #e6276a;
-  --danger-hover: #ff3b7f;
-  --success: #16c98d;
+  --danger: #f43f5e;
+  --danger-hover: #fb7185;
+  --success: #14b8a6;
 
-  --border-subtle: rgba(0, 229, 255, 0.26);
+  --border-subtle: rgba(0, 229, 255, 0.24);
   --border-strong: rgba(0, 240, 255, 0.68);
-  --stage-tint: rgba(6, 12, 22, 0.44);
-  --stage-edge: rgba(4, 7, 14, 0.9);
-  --stage-glow: rgba(0, 229, 255, 0.2);
+  --stage-tint: rgba(4, 7, 15, 0.52);
+  --stage-edge: rgba(4, 7, 15, 0.94);
+  --stage-glow: rgba(0, 229, 255, 0.22);
   --stage-bg-opacity: 0.72;
 
   --radius-sm: 2px;
   --radius-md: 4px;
   --radius-lg: 6px;
-  --font-display: 'JetBrains Mono', 'Plus Jakarta Sans', monospace;
+  --font-display: 'Orbitron', 'Rajdhani', sans-serif;
+  --font-ui: 'Rajdhani', 'Plus Jakarta Sans', sans-serif;
+}
+
+html[data-theme='cyber'] body {
+  font-family: 'Rajdhani', 'Plus Jakarta Sans', system-ui, sans-serif;
+  letter-spacing: 0.015em;
+}
+
+html[data-theme='cyber'] .brand-title,
+html[data-theme='cyber'] .pointer-label,
+html[data-theme='cyber'] .btn-spin,
+html[data-theme='cyber'] .panel-title,
+html[data-theme='cyber'] .modal-title {
+  font-family: 'Orbitron', 'Rajdhani', sans-serif;
+  letter-spacing: 0.06em;
 }
 
 html[data-theme='sakura'] {
@@ -555,6 +570,45 @@ textarea:focus-visible {
   transition: background 0.35s ease;
 }
 
+.arcade-3d-mount {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+}
+
+.arcade-3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.wheel-stage.is-arcade-3d .stage-backdrop,
+.wheel-stage.is-arcade-3d .stage-scrim {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wheel-stage.is-arcade-3d .wheel-stage-box {
+  pointer-events: none;
+}
+
+.wheel-stage.is-arcade-3d .wheel-3d-rig {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.wheel-stage.is-arcade-3d .pointer-readout,
+.wheel-stage.is-arcade-3d .mode-switcher,
+.wheel-stage.is-arcade-3d .arcade-cam-bar,
+.wheel-stage.is-arcade-3d .charge-meter {
+  backdrop-filter: none;
+  background-color: rgba(7, 11, 20, 0.92);
+}
+
 .stage-fx-canvas {
   position: absolute;
   inset: 0;
@@ -812,8 +866,17 @@ html[data-theme='candy'] .charge-bar-track {
   }
 }
 
-/* Segmented Game Mode Selector */
-.mode-switcher {
+/* Segmented Game Mode & 3D Camera Controls */
+.stage-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.mode-switcher,
+.arcade-cam-bar {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -824,7 +887,8 @@ html[data-theme='candy'] .charge-bar-track {
   backdrop-filter: blur(8px);
 }
 
-.mode-btn {
+.mode-btn,
+.cam-btn {
   padding: 7px 14px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -839,17 +903,25 @@ html[data-theme='candy'] .charge-bar-track {
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.mode-btn:hover:not(:disabled) {
+.cam-btn {
+  padding: 7px 11px;
+  font-size: 0.76rem;
+}
+
+.mode-btn:hover:not(:disabled),
+.cam-btn:hover:not(:disabled) {
   color: var(--text-primary);
 }
 
-.mode-btn.active {
+.mode-btn.active,
+.cam-btn.active {
   background-color: var(--surface-elevated);
   border-color: var(--border-strong);
   color: var(--accent-bright);
 }
 
-.mode-btn:disabled {
+.mode-btn:disabled,
+.cam-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -2378,11 +2450,139 @@ html[data-theme='candy'] .modal-backdrop {
   background-color: rgba(34, 18, 28, 0.58);
 }
 
-/* Cyber esports angular accent glow on active controls */
-html[data-theme='cyber'] .btn-spin {
+/* Cyber Tron: Legacy / Iron Man HUD dark glassmorphism, beveled clip-path & cyan micro-interactions */
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .pointer-readout,
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .mode-switcher,
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .arcade-cam-bar,
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .charge-meter {
+  position: relative;
+  background: linear-gradient(180deg, rgba(13, 19, 34, 0.72) 0%, rgba(4, 7, 15, 0.82) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(0, 240, 255, 0.34);
+  border-radius: 0;
+  clip-path: polygon(
+    10px 0%,
+    100% 0%,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    0% 100%,
+    0% 10px
+  );
   box-shadow:
-    0 0 18px rgba(0, 229, 255, 0.28),
-    0 4px 16px rgba(0, 0, 0, 0.6);
+    inset 0 1px 0 rgba(126, 249, 255, 0.22),
+    inset 0 0 14px rgba(0, 229, 255, 0.08),
+    0 10px 28px rgba(0, 0, 0, 0.65);
+  transition: border-color 0.22s ease, box-shadow 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .pointer-readout:hover,
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .mode-switcher:hover,
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .arcade-cam-bar:hover {
+  border-color: rgba(0, 240, 255, 0.62);
+  box-shadow:
+    inset 0 1px 0 rgba(168, 252, 255, 0.35),
+    inset 0 0 18px rgba(0, 229, 255, 0.14),
+    0 12px 30px rgba(0, 0, 0, 0.72),
+    0 0 16px rgba(0, 229, 255, 0.18);
+}
+
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .mode-btn,
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .cam-btn {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-radius: 0;
+  border: 1px solid transparent;
+  clip-path: polygon(
+    6px 0%,
+    100% 0%,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    0% 100%,
+    0% 6px
+  );
+  transition:
+    color 0.18s ease,
+    background 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.22s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .mode-btn:hover:not(:disabled),
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .cam-btn:hover:not(:disabled) {
+  color: #e6fdff;
+  background: rgba(0, 229, 255, 0.12);
+  border-color: rgba(0, 240, 255, 0.42);
+  transform: translateY(-1px);
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.18);
+}
+
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .mode-btn.active,
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .cam-btn.active {
+  color: #f0fdff;
+  background: linear-gradient(180deg, rgba(0, 229, 255, 0.24) 0%, rgba(2, 132, 199, 0.16) 100%);
+  border-color: rgba(0, 240, 255, 0.78);
+  box-shadow:
+    inset 0 0 10px rgba(0, 240, 255, 0.22),
+    0 0 14px rgba(0, 229, 255, 0.28);
+}
+
+html[data-theme='cyber'] .btn-spin {
+  position: relative;
+  color: #e8fdff;
+  background: linear-gradient(180deg, rgba(16, 36, 58, 0.86) 0%, rgba(7, 14, 28, 0.92) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(0, 240, 255, 0.74);
+  border-radius: 0;
+  clip-path: polygon(
+    14px 0%,
+    100% 0%,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    0% 100%,
+    0% 14px
+  );
+  text-shadow: 0 0 12px rgba(0, 240, 255, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(168, 252, 255, 0.36),
+    inset 0 0 22px rgba(0, 229, 255, 0.18),
+    0 0 22px rgba(0, 229, 255, 0.28),
+    0 10px 26px rgba(0, 0, 0, 0.75);
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    box-shadow 0.24s ease,
+    background 0.24s ease,
+    color 0.2s ease;
+}
+
+html[data-theme='cyber'] .btn-spin:hover:not(:disabled) {
+  color: #ffffff;
+  background: linear-gradient(180deg, rgba(0, 229, 255, 0.28) 0%, rgba(8, 28, 52, 0.92) 100%);
+  border-color: rgba(140, 252, 255, 0.96);
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 0 28px rgba(0, 240, 255, 0.32),
+    0 0 30px rgba(0, 240, 255, 0.46),
+    0 14px 30px rgba(0, 0, 0, 0.8);
+}
+
+html[data-theme='cyber'] .btn-spin:active:not(:disabled) {
+  transform: translateY(0px) scale(0.985);
+}
+
+html[data-theme='cyber'] .wheel-stage.is-arcade-3d .spin-shortcut-hint {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(168, 226, 255, 0.78);
+  text-shadow: 0 1px 8px rgba(4, 7, 15, 0.95);
 }
 
 /* Scrollbars */
